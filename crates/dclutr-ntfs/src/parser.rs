@@ -253,8 +253,11 @@ pub fn parse_mft_record(
                     let name_byte_end = val_off + 66 + fname_len * 2;
                     if name_byte_end <= attr.len() {
                         let utf16: Vec<u16> = attr[val_off + 66..name_byte_end]
-                            .chunks_exact(2)
-                            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .copied()
+                            .map(u16::from_le_bytes)
                             .collect();
                         let name = String::from_utf16_lossy(&utf16);
                         out.links.push(MftNameLink {
@@ -366,16 +369,19 @@ fn decode_utf16_le_into(raw: &[u8], out: &mut String, stack_buf: &mut [u16; 256]
     out.clear();
     let count = raw.len() / 2;
     if count <= stack_buf.len() {
-        for (i, chunk) in raw.chunks_exact(2).enumerate() {
-            stack_buf[i] = u16::from_le_bytes([chunk[0], chunk[1]]);
+        for (i, chunk) in raw.as_chunks::<2>().0.iter().copied().enumerate() {
+            stack_buf[i] = u16::from_le_bytes(chunk);
         }
         for ch in char::decode_utf16(stack_buf[..count].iter().copied()) {
             out.push(ch.unwrap_or(char::REPLACEMENT_CHARACTER));
         }
     } else {
         let iter = raw
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]));
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes);
         for ch in char::decode_utf16(iter) {
             out.push(ch.unwrap_or(char::REPLACEMENT_CHARACTER));
         }

@@ -19,8 +19,6 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-authors = ["DCLUTR Contributors"]
-description = "Fast, accessible, privacy-first disk space analyzer, smart declutterer, and clean app uninstaller for Windows 11 & 10."
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
