@@ -1,0 +1,94 @@
+name: Release DCLUTR (Windows x64)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.version }}" }
+          $clean = $tag.TrimStart('v', 'V')
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "clean=$clean" >> $env:GITHUB_OUTPUT
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Run Rust workspace checks & tests
+        shell: pwsh
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Build Rust FFI core (dclutr_core.dll x64)
+        shell: pwsh
+        run: cargo build --release -p dclutr-ffi
+
+      - name: Build WinUI 3 Desktop App (x64)
+        shell: pwsh
+        run: |
+          dotnet restore apps\Dclutr.Desktop\Dclutr.Desktop.csproj -r win-x64
+          dotnet build apps\Dclutr.Desktop\Dclutr.Desktop.csproj -c Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64 --no-restore
+
+      - name: Package Portable ZIP & Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.clean }}"
+          $outDir = "apps\Dclutr.Desktop\bin\x64\Release\net9.0-windows10.0.22621.0\win-x64"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # Remove PDB debug symbols from release package
+          Get-ChildItem -Path $outDir -Filter "*.pdb" -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
+
+          # 1. Portable ZIP
+          $zipPath = "dist\Dclutr-Portable-$ver-win-x64.zip"
+          Compress-Archive -Path "$outDir\*" -DestinationPath $zipPath -Force
+
+          # 2. Inno Setup Installer (preinstalled on windows-latest)
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DMyAppVersion=$ver" "installer\Dclutr.iss"
+          Copy-Item "installer\Output\Dclutr-Setup-$ver-win-x64.exe" "dist\" -Force
+
+          # 3. SHA-256 Checksums
+          Get-ChildItem "dist\*" -File | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          } | Set-Content -Path "dist\SHA256SUMS.txt" -Encoding ASCII
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: DCLUTR ${{ steps.ver.outputs.tag }} (Windows x64)
+          generate_release_notes: true
+          files: |
+            dist/Dclutr-Setup-*-win-x64.exe
+            dist/Dclutr-Portable-*-win-x64.zip
+            dist/SHA256SUMS.txt

@@ -1,0 +1,11 @@
+[package]
+name = "dclutr-dedup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dclutr-core = { path = "../dclutr-core" }
+
+[lints]
+workspace = true

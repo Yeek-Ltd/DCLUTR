@@ -1,0 +1,1026 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+  x:Class="Dclutr.Desktop.MainWindow"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:interop="using:Dclutr.Desktop.Interop"
+  Title="DCLUTR — Disk Analyzer, Smart Declutterer &amp; Clean Uninstaller">
+
+  <Window.SystemBackdrop>
+    <MicaBackdrop />
+  </Window.SystemBackdrop>
+
+  <Grid x:Name="RootGrid" Background="{ThemeResource DclutrSurfaceSecondary}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="48" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- ==================== TOP TITLE BAR (48px) ==================== -->
+    <Grid
+      x:Name="AppTitleBar"
+      Grid.Row="0"
+      Padding="16,0,140,0"
+      BorderThickness="0,0,0,1"
+      BorderBrush="{ThemeResource DclutrBorderSubtle}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+
+      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <Image Source="ms-appx:///Assets/Dclutr.png" Width="26" Height="26" AutomationProperties.Name="DCLUTR Logo" />
+        <TextBlock Text="DCLUTR" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextPrimary}" />
+        <TextBlock x:Name="OsBadgeText" Text="v1.0 • Windows 11" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextMuted}" />
+
+        <!-- Interactive 100% Local • Offline Privacy Manifest Pill -->
+        <Button
+          x:Name="PrivacyPillBtn"
+          Padding="10,4"
+          CornerRadius="14"
+          Background="{ThemeResource DclutrSafeSoft}"
+          BorderBrush="{ThemeResource DclutrSafe}"
+          BorderThickness="1"
+          AutomationProperties.Name="100 percent local and offline privacy manifest">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <FontIcon Glyph="&#xEA18;" FontSize="12" Foreground="{ThemeResource DclutrSafe}" />
+            <TextBlock Text="100% Local • Offline" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource DclutrSafe}" />
+          </StackPanel>
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedLeft">
+              <StackPanel Width="300" Spacing="10">
+                <TextBlock Text="Privacy Manifest" FontSize="15" FontWeight="SemiBold" />
+                <TextBlock Text="DCLUTR runs 100% offline on your PC. Filenames, installed apps, and disk layouts never leave your device." TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" />
+                <Border CornerRadius="10" Padding="10" Background="{ThemeResource DclutrSurfaceSecondary}">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="✓ 0 KB Network Traffic — zero outbound sockets or CDN" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Text="✓ No Telemetry, Ads, or Accounts" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Text="✓ Recycle Bin &amp; 14-Day Quarantine Vault + .reg backups" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Text="✓ Rust NTFS $MFT Engine (skips deleted records &amp; payloads)" FontSize="12" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+
+        <!-- Reserved Opt-In GitHub Update Available Pill (hidden by default to keep 0 KB offline) -->
+        <Button
+          x:Name="UpdateAvailableBtn"
+          Click="OnUpdateAvailableClicked"
+          Visibility="Collapsed"
+          Padding="10,4"
+          CornerRadius="14"
+          Background="{ThemeResource DclutrAccentSoft}"
+          BorderBrush="{ThemeResource DclutrAccent}"
+          BorderThickness="1"
+          ToolTipService.ToolTip="A newer DCLUTR release is available on GitHub"
+          AutomationProperties.Name="Update available on GitHub">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <FontIcon Glyph="&#xE896;" FontSize="12" Foreground="{ThemeResource DclutrAccent}" />
+            <TextBlock x:Name="UpdateAvailableLabel" Text="Update Available" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource DclutrAccent}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+
+      <!-- Titlebar Accessibility Controls (A+ Comfort Text & Sun / Moon / HC Segmented Switcher) -->
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button
+          x:Name="FontToggleBtn"
+          Content="A+"
+          Click="OnToggleFontScale"
+          Padding="10,4"
+          FontSize="12"
+          CornerRadius="8"
+          ToolTipService.ToolTip="Toggle comfortable larger text (112%)"
+          AutomationProperties.Name="Toggle comfortable larger text" />
+
+        <!-- 3-State Segmented Theme Switcher matching docs/ui-prototype.html -->
+        <Border
+          CornerRadius="8"
+          Padding="2"
+          BorderThickness="1"
+          BorderBrush="{ThemeResource DclutrBorderSubtle}"
+          Background="{ThemeResource DclutrSurfaceSecondary}">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button
+              x:Name="ThemeLightBtn"
+              Click="OnSelectLightTheme"
+              Padding="8,4"
+              CornerRadius="6"
+              BorderThickness="0"
+              Background="Transparent"
+              ToolTipService.ToolTip="Light theme"
+              AutomationProperties.Name="Light theme">
+              <FontIcon Glyph="&#xE706;" FontSize="13" />
+            </Button>
+            <Button
+              x:Name="ThemeDarkBtn"
+              Click="OnSelectDarkTheme"
+              Padding="8,4"
+              CornerRadius="6"
+              BorderThickness="0"
+              Background="{ThemeResource DclutrSurfacePrimary}"
+              ToolTipService.ToolTip="Dark theme"
+              AutomationProperties.Name="Dark theme">
+              <FontIcon Glyph="&#xE708;" FontSize="13" Foreground="{ThemeResource DclutrAccent}" />
+            </Button>
+            <Button
+              x:Name="ThemeHcBtn"
+              Click="OnSelectHighContrastTheme"
+              Padding="8,4"
+              CornerRadius="6"
+              BorderThickness="0"
+              Background="Transparent"
+              ToolTipService.ToolTip="High-Contrast accessibility mode"
+              AutomationProperties.Name="High-Contrast theme">
+              <TextBlock Text="HC" FontSize="11" FontWeight="Bold" />
+            </Button>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+
+    <!-- ==================== MAIN BODY: LEFT RAIL + WORKSPACES ==================== -->
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="240" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <!-- LEFT FLUENT NAVIGATION RAIL -->
+      <Grid
+        Grid.Column="0"
+        Padding="12"
+        RowSpacing="10"
+        BorderThickness="0,0,1,0"
+        BorderBrush="{ThemeResource DclutrBorderSubtle}"
+        Background="{ThemeResource DclutrSurfaceSecondary}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Spacing="4">
+          <TextBlock Text="WORKSPACES" FontSize="11" FontWeight="SemiBold" Margin="10,4,0,6" Foreground="{ThemeResource DclutrTextMuted}" />
+
+          <Button x:Name="NavAnalyzerBtn" Click="OnNavAnalyzer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+            <Grid>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <FontIcon Glyph="&#xE7B8;" FontSize="14" />
+                <TextBlock Text="Space Analyzer" FontSize="13" />
+              </StackPanel>
+              <ProgressRing x:Name="NavAnalyzerSpinner" HorizontalAlignment="Right" Width="14" Height="14" IsActive="False" Visibility="Collapsed" />
+            </Grid>
+          </Button>
+
+          <Button x:Name="NavDeclutterBtn" Click="OnNavDeclutter" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+            <Grid>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                <TextBlock Text="Smart Declutter" FontSize="13" />
+              </StackPanel>
+              <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ProgressRing x:Name="NavDeclutterSpinner" Width="14" Height="14" IsActive="False" Visibility="Collapsed" />
+                <Border CornerRadius="10" Padding="6,2" Background="{ThemeResource DclutrSafeSoft}">
+                  <TextBlock x:Name="NavDeclutterBadge" Text="0 B" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrSafe}" />
+                </Border>
+              </StackPanel>
+            </Grid>
+          </Button>
+
+          <Button x:Name="NavUninstallerBtn" Click="OnNavUninstaller" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+            <Grid>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <FontIcon Glyph="&#xE71D;" FontSize="14" />
+                <TextBlock Text="Clean Uninstaller" FontSize="13" />
+              </StackPanel>
+              <Border HorizontalAlignment="Right" CornerRadius="10" Padding="6,2" Background="{ThemeResource DclutrSurfaceTertiary}">
+                <TextBlock x:Name="NavAppsBadge" Text="0" FontSize="11" Foreground="{ThemeResource DclutrTextSecondary}" />
+              </Border>
+            </Grid>
+          </Button>
+
+          <Button x:Name="NavDuplicatesBtn" Click="OnNavDuplicates" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+            <Grid>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                <TextBlock Text="Duplicates" FontSize="13" />
+              </StackPanel>
+              <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ProgressRing x:Name="NavDuplicatesSpinner" Width="14" Height="14" IsActive="False" Visibility="Collapsed" />
+                <Border CornerRadius="10" Padding="6,2" Background="{ThemeResource DclutrReviewSoft}">
+                  <TextBlock x:Name="NavDuplicatesBadge" Text="0 B" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrReview}" />
+                </Border>
+              </StackPanel>
+            </Grid>
+          </Button>
+
+          <Button x:Name="NavQuarantineBtn" Click="OnNavQuarantine" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+            <Grid>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <FontIcon Glyph="&#xE81C;" FontSize="14" />
+                <TextBlock Text="Quarantine" FontSize="13" />
+              </StackPanel>
+              <Border HorizontalAlignment="Right" CornerRadius="10" Padding="6,2" Background="{ThemeResource DclutrReviewSoft}">
+                <TextBlock x:Name="NavHistoryBadge" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrReview}" />
+              </Border>
+            </Grid>
+          </Button>
+
+          <Button x:Name="NavSettingsBtn" Click="OnNavSettings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <FontIcon Glyph="&#xE713;" FontSize="14" />
+              <TextBlock Text="Settings" FontSize="13" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+        <!-- Middle Rail: All Drives Health Cards (expands to fill all vertical space under tabs) -->
+        <Grid Grid.Row="1" RowSpacing="8" Padding="0,10,0,0" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Text="DRIVE HEALTH (ALL DRIVES)" FontSize="10" FontWeight="SemiBold" Margin="4,0,0,0" Foreground="{ThemeResource DclutrTextMuted}" />
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ListView
+              x:Name="DriveHealthListView"
+              SelectionMode="Single"
+              ItemClick="OnDriveHealthCardClicked"
+              IsItemClickEnabled="True">
+              <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                  <Setter Property="Padding" Value="0" />
+                  <Setter Property="Margin" Value="0,0,0,6" />
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+              </ListView.ItemContainerStyle>
+              <ListView.ItemTemplate>
+                <DataTemplate x:DataType="interop:DriveHealthModel">
+                  <Border CornerRadius="12" Padding="10" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                    <StackPanel Spacing="5">
+                      <Grid>
+                        <TextBlock Text="{x:Bind HeaderText}" FontSize="12" FontWeight="SemiBold" />
+                        <Border HorizontalAlignment="Right" CornerRadius="6" Padding="6,1" Background="{ThemeResource DclutrSafeSoft}" ToolTipService.ToolTip="{x:Bind StatusTooltip}">
+                          <TextBlock Text="{x:Bind StatusText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource DclutrSafe}" />
+                        </Border>
+                      </Grid>
+                      <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind UsedPercent}" Height="5" />
+                      <TextBlock Text="{x:Bind UsageText}" FontSize="10" Foreground="{ThemeResource DclutrTextSecondary}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListView.ItemTemplate>
+            </ListView>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Bottom Rail: Offline Verified Pill -->
+        <Border Grid.Row="2" CornerRadius="10" Padding="10,8" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Ellipse Width="8" Height="8" Fill="{ThemeResource DclutrSafe}" />
+            <TextBlock x:Name="RailCoreStatusText" Text="Offline Mode Verified" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextSecondary}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ==================== WORKSPACE CONTENT HOST ==================== -->
+      <Grid Grid.Column="1">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- WORKSPACE 1: SPACE ANALYZER -->
+        <Grid x:Name="WorkspaceAnalyzer" Grid.Row="0" Visibility="Visible">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+
+          <!-- Top Control Bar (Drive Tabs + Browse + Fuzzy Search + Re-scan) -->
+          <Grid Grid.Row="0" Padding="18,10,18,6" ColumnSpacing="10" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <ScrollViewer
+              Grid.Column="0"
+              HorizontalScrollBarVisibility="Auto"
+              VerticalScrollBarVisibility="Disabled"
+              VerticalAlignment="Center">
+              <StackPanel x:Name="DrivePillsPanel" Orientation="Horizontal" Spacing="6" Margin="0,0,0,12" />
+            </ScrollViewer>
+
+            <Button
+              Grid.Column="1"
+              Click="OnBrowseFolderClicked"
+              CornerRadius="10"
+              Padding="10,6"
+              Margin="0,0,0,12"
+              VerticalAlignment="Center"
+              ToolTipService.ToolTip="Choose any drive or folder using Windows File Explorer">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <FontIcon Glyph="&#xE838;" FontSize="13" />
+                <TextBlock Text="Browse..." FontSize="12" />
+              </StackPanel>
+            </Button>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" VerticalAlignment="Center">
+              <TextBox
+                x:Name="AnalyzerSearchBox"
+                Width="220"
+                PlaceholderText="Fuzzy search (iso, >100mb)..."
+                TextChanged="OnAnalyzerSearchChanged" />
+              <Button
+                x:Name="RescanBtn"
+                Click="OnScanClicked"
+                Style="{StaticResource AccentButtonStyle}"
+                CornerRadius="10"
+                Padding="12,6">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <FontIcon Glyph="&#xE72C;" FontSize="13" />
+                  <TextBlock x:Name="RescanLabel" Text="Scan" FontSize="12" FontWeight="SemiBold" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <ProgressBar x:Name="ScanProgressBar" Grid.Row="1" IsIndeterminate="True" Visibility="Collapsed" Height="3" />
+
+          <!-- Split: Storage Strata + Visual Breakdown + Folder List (Left) | Quick Preview Inspector (Right) -->
+          <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="320" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" Padding="18" RowSpacing="12">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+              </Grid.RowDefinitions>
+
+              <!-- Breadcrumb / Path + Engine Stats Row -->
+              <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Button x:Name="BackFolderBtn" Content="← Up" Click="OnNavigateUp" IsEnabled="False" Padding="10,4" CornerRadius="8" />
+                  <TextBlock x:Name="CurrentPathText" Text="Select a drive above or click Browse..." FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="460" />
+                </StackPanel>
+                <TextBlock x:Name="ScanStatsText" HorizontalAlignment="Right" VerticalAlignment="Center" Text="Ready — Rust core loaded" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+              </Grid>
+
+              <!-- Storage Strata Ribbon Card -->
+              <Border Grid.Row="1" CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                <StackPanel Spacing="8">
+                  <Grid>
+                    <TextBlock Text="STORAGE STRATA" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                    <TextBlock x:Name="StrataSummaryText" HorizontalAlignment="Right" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" />
+                  </Grid>
+                  <Grid x:Name="StrataRibbonGrid" Height="34" CornerRadius="8" Background="{ThemeResource DclutrSurfaceSecondary}" Padding="2" />
+                </StackPanel>
+              </Border>
+
+              <!-- Interactive Visual Breakdown Block Grid (4-column cards like ui-prototype.html) -->
+              <StackPanel Grid.Row="2" Spacing="6">
+                <TextBlock Text="VISUAL BREAKDOWN" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                <Grid x:Name="VisualBreakdownGrid" ColumnSpacing="10" RowSpacing="10" />
+              </StackPanel>
+
+              <!-- Synchronized Folders & Items List with Proportional UI Bars -->
+              <Border Grid.Row="3" CornerRadius="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                <Grid>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                  </Grid.RowDefinitions>
+                  <Grid Grid.Row="0" Padding="14,10" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                    <TextBlock x:Name="FolderListHeaderText" Text="FOLDERS &amp; ITEMS (Sorted Largest First)" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                    <TextBlock Text="Click to inspect • Double-click folder to open" HorizontalAlignment="Right" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" />
+                  </Grid>
+                  <ListView
+                    x:Name="FolderListView"
+                    Grid.Row="1"
+                    SelectionChanged="OnFolderItemSelected"
+                    DoubleTapped="OnFolderItemDoubleTapped">
+                    <ListView.ItemTemplate>
+                      <DataTemplate x:DataType="interop:ChildItemModel">
+                        <Grid Padding="6,8" ColumnSpacing="12">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="Auto" />
+                          </Grid.ColumnDefinitions>
+                          <FontIcon Glyph="{x:Bind KindGlyph}" FontSize="16" VerticalAlignment="Center" Foreground="{ThemeResource DclutrAccent}" />
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind MetaSummary}" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" />
+                          </StackPanel>
+                          <ProgressBar Grid.Column="2" Minimum="0" Maximum="100" Value="{x:Bind SharePercent}" Height="6" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="78">
+                            <TextBlock Text="{x:Bind SizeDisplay}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                            <TextBlock Text="{x:Bind ShareDisplay}" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" HorizontalAlignment="Right" />
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ListView.ItemTemplate>
+                  </ListView>
+                </Grid>
+              </Border>
+            </Grid>
+
+            <!-- Right Quick Preview Inspector (320px) -->
+            <Border Grid.Column="1" Padding="18" BorderThickness="1,0,0,0" BorderBrush="{ThemeResource DclutrBorderSubtle}" Background="{ThemeResource DclutrSurfaceSecondary}">
+              <StackPanel Spacing="12">
+                <TextBlock Text="QUICK PREVIEW INSPECTOR" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                <Border CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                  <StackPanel Spacing="6">
+                    <TextBlock x:Name="InspectorNameText" Text="Select an item" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="InspectorTypeText" Text="Magic-byte type appears here" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="InspectorSizeText" Text="—" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource DclutrAccent}" />
+                    <TextBlock x:Name="InspectorPathText" Text="" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource DclutrTextMuted}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+
+                <Button x:Name="InspectorExplorerBtn" Content="Open in File Explorer" Click="OnOpenInExplorer" HorizontalAlignment="Stretch" IsEnabled="False" />
+                <Button x:Name="InspectorRecycleBtn" Content="Send to Recycle Bin" Click="OnRecycleSelected" HorizontalAlignment="Stretch" IsEnabled="False" />
+                <Button x:Name="InspectorQuarantineBtn" Content="Move to 14-Day Quarantine" Click="OnQuarantineSelected" HorizontalAlignment="Stretch" IsEnabled="False" />
+                <Button
+                  x:Name="InspectorPermDeleteBtn"
+                  Content="Permanently Delete..."
+                  Click="OnPermanentDeleteSelected"
+                  HorizontalAlignment="Stretch"
+                  IsEnabled="False"
+                  Foreground="{ThemeResource DclutrCaution}"
+                  BorderBrush="{ThemeResource DclutrCaution}"
+                  Background="{ThemeResource DclutrCautionSoft}" />
+                <TextBlock x:Name="InspectorSafetyNote" Text="Protected OS paths cannot be recycled or permanently deleted." FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Grid>
+
+        <!-- WORKSPACE 2: SMART DECLUTTER ("QUICK SWEEP") -->
+        <Grid x:Name="WorkspaceDeclutter" Grid.Row="0" Visibility="Collapsed" Padding="20" RowSpacing="12">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <!-- Clean Hero Card with Scope Segmented Switcher -->
+          <Border Grid.Row="0" CornerRadius="16" Padding="20" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+            <Grid ColumnSpacing="16">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Spacing="8">
+                <TextBlock Text="SMART DECLUTTER" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrSafe}" />
+                <TextBlock x:Name="DeclutterHeroText" Text="Scanning your PC for safe clutter..." FontSize="22" FontWeight="Bold" />
+                <TextBlock
+                  x:Name="DeclutterScopeDesc"
+                  Text="Checks Windows Recycle Bin (all drives), C:\Windows\Temp, User Temp, Browser Caches, Crash Dumps, and Large Downloads."
+                  FontSize="13"
+                  Foreground="{ThemeResource DclutrTextSecondary}"
+                  TextWrapping="Wrap" />
+
+                <!-- Clean Segmented Scope Switcher (replaces checkbox) -->
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                  <TextBlock Text="Scan Scope:" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" VerticalAlignment="Center" />
+                  <Border CornerRadius="8" Padding="2" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}" Background="{ThemeResource DclutrSurfaceSecondary}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                      <Button x:Name="DeclutterScopeCBtn" Content="System Drive (C:)" Click="OnDeclutterScopeSystemDrive" Padding="10,4" CornerRadius="6" BorderThickness="0" Background="{ThemeResource DclutrSurfacePrimary}" FontSize="12" />
+                      <Button x:Name="DeclutterScopeAllBtn" Content="All Drives (C:, D:, ...)" Click="OnDeclutterScopeAllDrives" Padding="10,4" CornerRadius="6" BorderThickness="0" Background="Transparent" FontSize="12" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
+                <Button Content="Scan Now" Click="OnScanPcClutterClicked" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" />
+                <Button Content="Select All Safe" Click="OnSelectSafeDeclutter" HorizontalAlignment="Stretch" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <ProgressBar x:Name="DeclutterProgressBar" Grid.Row="1" IsIndeterminate="True" Visibility="Collapsed" Height="3" />
+
+          <!-- Readable Category Cards List -->
+          <Border Grid.Row="2" CornerRadius="14" Padding="8" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+            <ListView
+              x:Name="DeclutterListView"
+              SelectionMode="Multiple"
+              SelectionChanged="OnDeclutterSelectionChanged">
+              <ListView.ItemTemplate>
+                <DataTemplate x:DataType="interop:CleanupItemModel">
+                  <Grid Padding="10,12" ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="5">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{x:Bind FriendlyTitle}" FontSize="15" FontWeight="SemiBold" />
+                        <Border CornerRadius="10" Padding="8,2" Background="{ThemeResource DclutrSafeSoft}" VerticalAlignment="Center">
+                          <TextBlock Text="{x:Bind BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrSafe}" />
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Text="{x:Bind ShortReason}" FontSize="13" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
+                      <TextBlock Text="{x:Bind Path}" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource DclutrTextMuted}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{x:Bind SizeDisplay}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                  </Grid>
+                </DataTemplate>
+              </ListView.ItemTemplate>
+            </ListView>
+          </Border>
+
+          <!-- Bottom Action Bar -->
+          <Border Grid.Row="3" CornerRadius="14" Padding="16,12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+            <Grid>
+              <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock x:Name="DeclutterSelectedText" Text="Selected: 0 items (0 B)" FontSize="14" FontWeight="SemiBold" />
+                <TextBlock Text="100% reversible — send to Recycle Bin or 14-Day Quarantine Vault" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+              </StackPanel>
+              <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="10">
+                <Button x:Name="DeclutterQuarantineBtn" Content="Move to 14-Day Quarantine" Click="OnCleanSelectedQuarantine" IsEnabled="False" />
+                <Button x:Name="DeclutterRecycleBtn" Content="Clean to Recycle Bin" Click="OnCleanSelectedRecycle" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- WORKSPACE 3: CLEAN UNINSTALLER ("APP SWEEPER") -->
+        <Grid x:Name="WorkspaceUninstaller" Grid.Row="0" Visibility="Collapsed">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="380" />
+          </Grid.ColumnDefinitions>
+
+          <Grid Grid.Column="0" Padding="18" RowSpacing="12">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Filter & Search Bar matching ui-prototype.html -->
+            <Grid Grid.Row="0" ColumnSpacing="10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <TextBox x:Name="AppSearchBox" Width="220" PlaceholderText="Search installed apps..." TextChanged="OnAppSearchChanged" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="AppFilterAllBtn" Content="All Apps" Click="OnAppFilterAll" Padding="10,5" CornerRadius="10" FontSize="12" />
+                <Button x:Name="AppFilterLargeBtn" Content="Large &gt; 100 MB" Click="OnAppFilterLarge" Padding="10,5" CornerRadius="10" FontSize="12" />
+                <Button x:Name="AppFilterProtectedBtn" Content="Protected OS" Click="OnAppFilterProtected" Padding="10,5" CornerRadius="10" FontSize="12" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ComboBox x:Name="AppSortCombo" SelectedIndex="0" SelectionChanged="OnAppSortChanged" MinWidth="135">
+                  <ComboBoxItem Content="Sort: Largest" />
+                  <ComboBoxItem Content="Sort: Name A–Z" />
+                </ComboBox>
+                <Button Content="Refresh" Click="OnRefreshApps" CornerRadius="10" />
+              </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="1" CornerRadius="14" Padding="8" Background="{ThemeResource DclutrSurfaceSecondary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+              <ListView x:Name="AppsListView" SelectionChanged="OnAppSelected">
+                <ListView.ItemContainerStyle>
+                  <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="0,0,0,8" />
+                  </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                  <DataTemplate x:DataType="interop:AppItemModel">
+                    <Border CornerRadius="14" Padding="14,12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                      <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Larger Multi-Colored Abbreviated Initials Tile -->
+                        <Border Width="44" Height="44" CornerRadius="12" Background="{x:Bind AvatarBrush}" VerticalAlignment="Center">
+                          <TextBlock Text="{x:Bind Initials}" FontSize="15" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{x:Bind Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <Border CornerRadius="8" Padding="8,2" Background="{ThemeResource DclutrSurfaceTertiary}" VerticalAlignment="Center">
+                              <TextBlock Text="{x:Bind BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextSecondary}" />
+                            </Border>
+                          </StackPanel>
+                          <TextBlock Text="{x:Bind Publisher}" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                          <TextBlock Text="{x:Bind SizeDisplay}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ListView.ItemTemplate>
+              </ListView>
+            </Border>
+          </Grid>
+
+          <!-- Right Split-Pane: Leftover Footprint & Clean Uninstall Drawer -->
+          <Border Grid.Column="1" Padding="18" BorderThickness="1,0,0,0" BorderBrush="{ThemeResource DclutrBorderSubtle}" Background="{ThemeResource DclutrSurfaceSecondary}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Spacing="12">
+                <TextBlock Text="LEFTOVER FOOTPRINT" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                <Border CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Border x:Name="AppDetailAvatarBorder" Width="48" Height="48" CornerRadius="12" Background="{ThemeResource DclutrAccent}" VerticalAlignment="Center">
+                      <TextBlock x:Name="AppDetailInitials" Text="AP" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Spacing="2" MaxWidth="250">
+                      <TextBlock x:Name="AppDetailName" Text="Select an application" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                      <TextBlock x:Name="AppDetailPublisher" Text="—" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+
+                <Border CornerRadius="12" Padding="12" Background="{ThemeResource DclutrAccentSoft}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                  <TextBlock x:Name="AppDetailReason" Text="Select any installed app on the left to inspect its install folder, AppData leftovers, and uninstall options." FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Footprint Checkboxes -->
+                <Border CornerRadius="12" Padding="12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                  <StackPanel Spacing="4">
+                    <CheckBox x:Name="FootprintProgramCheck" Content="Main Program Files" IsChecked="True" FontWeight="SemiBold" />
+                    <TextBlock x:Name="AppDetailLocation" Text="—" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource DclutrTextMuted}" TextWrapping="Wrap" Margin="28,0,0,0" />
+                  </StackPanel>
+                </Border>
+
+                <Border CornerRadius="12" Padding="12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                  <StackPanel Spacing="4">
+                    <CheckBox x:Name="FootprintAppDataCheck" Content="Hidden AppData &amp; Caches" IsChecked="True" FontWeight="SemiBold" />
+                    <TextBlock x:Name="AppDetailAppData" Text="No matching user AppData folder detected" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource DclutrTextMuted}" TextWrapping="Wrap" Margin="28,0,0,0" />
+                  </StackPanel>
+                </Border>
+
+                <Border CornerRadius="12" Padding="12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                  <StackPanel Spacing="4">
+                    <CheckBox x:Name="FootprintRegCheck" Content="App Registry Keys (.reg backup)" IsChecked="True" FontWeight="SemiBold" />
+                    <TextBlock Text="Native uninstaller cleans registry keys; leftovers saved with .reg backup." FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" TextWrapping="Wrap" Margin="28,0,0,0" />
+                  </StackPanel>
+                </Border>
+
+                <Border CornerRadius="12" Padding="12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                  <Grid>
+                    <TextBlock Text="Reported install size" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="AppDetailTotalSize" Text="—" HorizontalAlignment="Right" FontSize="15" FontWeight="Bold" />
+                  </Grid>
+                </Border>
+
+                <Button
+                  x:Name="CleanUninstallBtn"
+                  Content="Clean Uninstall"
+                  Click="OnCleanUninstallClicked"
+                  HorizontalAlignment="Stretch"
+                  Padding="12,10"
+                  CornerRadius="12"
+                  IsEnabled="False"
+                  Foreground="{ThemeResource DclutrCaution}"
+                  BorderBrush="{ThemeResource DclutrCaution}"
+                  Background="{ThemeResource DclutrCautionSoft}"
+                  FontWeight="SemiBold" />
+                <TextBlock Text="Runs the app's native Windows uninstaller first, then moves selected leftovers to your 14-Day Quarantine Vault. Protected OS apps cannot be uninstalled." FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" TextWrapping="Wrap" />
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Grid>
+
+        <!-- WORKSPACE 4: DUPLICATES -->
+        <Grid x:Name="WorkspaceDuplicates" Grid.Row="0" Visibility="Collapsed" Padding="20" RowSpacing="12">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <Border Grid.Row="0" CornerRadius="16" Padding="20" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="4">
+                <TextBlock Text="3-STAGE HARDWARE-ACCELERATED VERIFICATION" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                <TextBlock Text="Duplicate Files" FontSize="20" FontWeight="Bold" />
+                <TextBlock Text="Exact size → 3-point partial sample → multi-threaded hardware SHA-256. System folders, dev caches, NTFS hardlinks &amp; OneDrive placeholders are skipped." FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                <StackPanel x:Name="DupDrivePillsPanel" Orientation="Horizontal" Spacing="6" />
+                <TextBox x:Name="DupTargetBox" Width="260" PlaceholderText="Drive or folder to scan for duplicates..." />
+                <Button Content="Browse..." Click="OnBrowseDupFolderClicked" CornerRadius="10" ToolTipService.ToolTip="Choose a drive or folder to scan for duplicates" />
+                <Button Content="Scan for Duplicates" Click="OnScanDuplicates" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" />
+              </StackPanel>
+              <TextBlock x:Name="DuplicatesResultText" Text="Select a drive or folder and click Scan for Duplicates." FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+            </StackPanel>
+          </Border>
+
+          <ProgressBar x:Name="DupProgressBar" Grid.Row="1" IsIndeterminate="True" Visibility="Collapsed" Height="3" />
+
+          <Border Grid.Row="2" CornerRadius="14" Padding="8" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+            <Grid RowSpacing="8">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+              </Grid.RowDefinitions>
+              <!-- Results Action Header (only visible when duplicate groups exist) -->
+              <Grid x:Name="DupResultsHeader" Grid.Row="0" Visibility="Collapsed" Padding="8,6,8,6" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                <TextBlock x:Name="DupResultsHeaderLabel" Text="VERIFIED DUPLICATE GROUPS" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" VerticalAlignment="Center" />
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
+                  <Button
+                    x:Name="KeepNewestCopiesBtn"
+                    Content="Keep Newest Copies"
+                    Click="OnKeepNewestCopiesClicked"
+                    CornerRadius="8"
+                    Padding="10,5"
+                    FontSize="12"
+                    ToolTipService.ToolTip="Marks the newest modified file as Keeping in every group (does not delete anything)" />
+                  <Button
+                    Content="Select All"
+                    Click="OnSelectAllDuplicates"
+                    CornerRadius="8"
+                    Padding="10,5"
+                    FontSize="12" />
+                  <Button
+                    Content="Clear"
+                    Click="OnClearAllDuplicates"
+                    CornerRadius="8"
+                    Padding="10,5"
+                    FontSize="12" />
+                </StackPanel>
+              </Grid>
+              <ListView
+                x:Name="DuplicatesListView"
+                Grid.Row="1"
+                SelectionMode="None">
+                <ListView.ItemContainerStyle>
+                  <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="0,0,0,10" />
+                  </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                  <DataTemplate x:DataType="interop:DuplicateGroupModel">
+                    <Border CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                      <StackPanel Spacing="8">
+                        <!-- Group Header with Normal Visible CheckBox -->
+                        <Grid>
+                          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <CheckBox
+                              IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                              Click="OnDuplicateCheckClicked"
+                              Tag="{x:Bind DuplicatePath}"
+                              MinWidth="0"
+                              Padding="0"
+                              VerticalAlignment="Center"
+                              ToolTipService.ToolTip="Select this duplicate copy for bulk cleanup" />
+                            <TextBlock Text="{x:Bind HeaderText}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border CornerRadius="6" Padding="6,2" Background="{ThemeResource DclutrSurfaceSecondary}">
+                              <TextBlock Text="{x:Bind HashTag}" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource DclutrTextMuted}" />
+                            </Border>
+                          </StackPanel>
+                          <TextBlock Text="{x:Bind ReclaimText}" HorizontalAlignment="Right" FontSize="13" FontWeight="Bold" Foreground="{ThemeResource DclutrReview}" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <!-- Keeping Row (Green visual cue: safe & untouched) -->
+                        <Border CornerRadius="10" Padding="10,8" Background="{ThemeResource DclutrSafeSoft}" BorderThickness="1" BorderBrush="{ThemeResource DclutrSafe}">
+                          <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="4" CornerRadius="2" Background="{ThemeResource DclutrSafe}" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                              <TextBlock Text="{x:Bind KeepLabel}" FontSize="12" FontWeight="SemiBold" FontFamily="Cascadia Mono, Consolas" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{x:Bind KeepDateText}" FontSize="11" Foreground="{ThemeResource DclutrTextSecondary}" />
+                            </StackPanel>
+                            <Border Grid.Column="2" CornerRadius="10" Padding="10,3" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrSafe}" VerticalAlignment="Center">
+                              <TextBlock Text="{x:Bind KeepBadgeText}" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource DclutrSafe}" />
+                            </Border>
+                          </Grid>
+                        </Border>
+
+                        <!-- Duplicate Copy Row (Amber/Coral visual cue: candidate to remove) -->
+                        <Border CornerRadius="10" Padding="10,8" Background="{ThemeResource DclutrSurfaceSecondary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                          <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="4" CornerRadius="2" Background="{ThemeResource DclutrCaution}" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                              <TextBlock Text="{x:Bind DuplicateLabel}" FontSize="12" FontFamily="Cascadia Mono, Consolas" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{x:Bind DupDateText}" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <Button
+                                Content="Recycle"
+                                Click="OnRecycleDuplicateItem"
+                                Tag="{x:Bind DuplicatePath}"
+                                Padding="10,4"
+                                CornerRadius="8"
+                                FontSize="12" />
+                              <Button
+                                Content="Quarantine"
+                                Click="OnQuarantineDuplicateItem"
+                                Tag="{x:Bind DuplicatePath}"
+                                Padding="10,4"
+                                CornerRadius="8"
+                                FontSize="12" />
+                              <Button
+                                Content="Delete..."
+                                Click="OnPermanentDeleteDuplicateItem"
+                                Tag="{x:Bind DuplicatePath}"
+                                Padding="10,4"
+                                CornerRadius="8"
+                                FontSize="12"
+                                Foreground="{ThemeResource DclutrCaution}"
+                                BorderBrush="{ThemeResource DclutrCaution}"
+                                Background="{ThemeResource DclutrCautionSoft}" />
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ListView.ItemTemplate>
+              </ListView>
+            </Grid>
+          </Border>
+
+          <!-- Bottom Bulk Action Bar for Selected Duplicates -->
+          <Border x:Name="DupBulkActionBar" Grid.Row="3" Visibility="Collapsed" CornerRadius="14" Padding="16,12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+            <Grid>
+              <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock x:Name="DupSelectedText" Text="Selected: 0 duplicate(s) (0 B)" FontSize="14" FontWeight="SemiBold" />
+                <TextBlock Text="Green 'Keeping' copies stay untouched — actions apply only to the duplicate copies." FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+              </StackPanel>
+              <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="DupBulkRecycleBtn" Content="Recycle Selected" Click="OnBulkRecycleDuplicates" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" />
+                <Button x:Name="DupBulkQuarantineBtn" Content="Quarantine Selected" Click="OnBulkQuarantineDuplicates" IsEnabled="False" />
+                <Button
+                  x:Name="DupBulkDeleteBtn"
+                  Content="Delete Selected..."
+                  Click="OnBulkPermanentDeleteDuplicates"
+                  IsEnabled="False"
+                  Foreground="{ThemeResource DclutrCaution}"
+                  BorderBrush="{ThemeResource DclutrCaution}"
+                  Background="{ThemeResource DclutrCautionSoft}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- WORKSPACE 5: QUARANTINE & RESTORE -->
+        <ScrollViewer x:Name="WorkspaceQuarantine" Grid.Row="0" Visibility="Collapsed" Padding="20">
+          <StackPanel Spacing="16">
+            <!-- Report Export Card -->
+            <Border CornerRadius="16" Padding="18" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="OFFLINE REPORTS &amp; REVERSIBILITY" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                <TextBlock Text="Quarantine Vault &amp; One-Click Restore" FontSize="20" FontWeight="Bold" />
+                <TextBlock Text="Items moved to Quarantine stay safely archived for 14 days so you can restore them in one click." FontSize="13" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <CheckBox x:Name="RedactUsernamesCheck" Content="Redact usernames (&lt;USER&gt;)" IsChecked="True" />
+                  <Button Content="Export Offline HTML Report" Click="OnExportHtmlReport" />
+                  <Button Content="Export JSON" Click="OnExportJsonReport" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Quarantine Vault List -->
+            <Border CornerRadius="16" Padding="18" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+              <StackPanel Spacing="10">
+                <Grid>
+                  <TextBlock Text="QUARANTINE VAULT (ONE-CLICK RESTORE)" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                  <Button HorizontalAlignment="Right" Content="Refresh Vault" Click="OnRefreshQuarantine" />
+                </Grid>
+                <ListView x:Name="QuarantineListView" SelectionMode="Single">
+                  <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="interop:QuarantineItemModel">
+                      <Grid Padding="6,8">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                          <TextBlock Text="{x:Bind OriginalPath}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                          <TextBlock Text="{x:Bind Subtitle}" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{x:Bind SizeDisplay}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListView.ItemTemplate>
+                </ListView>
+                <Button Content="Restore Selected Item" Click="OnRestoreSelectedQuarantine" HorizontalAlignment="Left" Style="{StaticResource AccentButtonStyle}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- WORKSPACE 6: SETTINGS -->
+        <ScrollViewer x:Name="WorkspaceSettings" Grid.Row="0" Visibility="Collapsed" Padding="20">
+          <StackPanel Spacing="16">
+            <StackPanel Spacing="4">
+              <TextBlock Text="PREFERENCES" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+              <TextBlock Text="Settings" FontSize="22" FontWeight="Bold" />
+              <TextBlock Text="All background and network features are OFF by default so DCLUTR stays 100% local and transparent." FontSize="13" Foreground="{ThemeResource DclutrTextSecondary}" />
+            </StackPanel>
+
+            <!-- Background & Windows Startup -->
+            <Border CornerRadius="16" Padding="18" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+              <StackPanel Spacing="12">
+                <Grid>
+                  <StackPanel>
+                    <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                    <TextBlock Text="Background &amp; Windows Startup" FontSize="16" FontWeight="Bold" />
+                    <TextBlock Text="DCLUTR never installs hidden background services or scheduled tasks." FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" />
+                  </StackPanel>
+                  <Button HorizontalAlignment="Right" VerticalAlignment="Top" Content="Open Windows Startup Apps" Click="OnOpenWindowsStartupSettings" />
+                </Grid>
+
+                <Border x:Name="ActiveBgBanner" Visibility="Collapsed" CornerRadius="10" Padding="12" Background="{ThemeResource DclutrReviewSoft}" BorderThickness="1" BorderBrush="{ThemeResource DclutrReview}">
+                  <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ActiveBgSummaryText" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button x:Name="BannerDisableTrayBtn" Visibility="Collapsed" Content="Turn Off Close to Tray" Click="OnTurnOffTrayClicked" />
+                      <Button x:Name="BannerDisableStartupBtn" Visibility="Collapsed" Content="Turn Off Startup" Click="OnTurnOffStartupClicked" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+
+                <ToggleSwitch
+                  x:Name="CloseToTrayToggle"
+                  Header="Close to Windows System Tray"
+                  OnContent="Clicking X minimizes DCLUTR to the System Tray (right-click tray to Quit Completely)"
+                  OffContent="Clicking X asks whether to minimize to tray or close completely"
+                  Toggled="OnCloseToTrayToggled" />
+
+                <Button
+                  x:Name="ResetClosePromptBtn"
+                  Content="Reset Close Prompt (Ask every time)"
+                  Click="OnResetClosePromptClicked"
+                  HorizontalAlignment="Left"
+                  CornerRadius="8"
+                  Padding="10,5"
+                  FontSize="12" />
+
+                <ToggleSwitch
+                  x:Name="StartOnStartupToggle"
+                  Header="Start on Windows Startup"
+                  OnContent="Enabled — visible in Task Manager &amp; Windows Startup Apps (HKCU\...\Run\DCLUTR)"
+                  OffContent="Disabled — does not run on sign-in (default)"
+                  Toggled="OnStartOnStartupToggled" />
+              </StackPanel>
+            </Border>
+
+            <!-- Updates -->
+            <Border CornerRadius="16" Padding="18" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="UPDATES" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
+                <TextBlock Text="Automatic Updates" FontSize="16" FontWeight="Bold" />
+                <TextBlock Text="When enabled, DCLUTR checks for new versions on GitHub and shows an 'Update Available' button in the title bar. Nothing is ever downloaded silently." FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
+                <ToggleSwitch
+                  x:Name="GitHubUpdatesToggle"
+                  Header="Check for Updates Automatically"
+                  OnContent="Enabled — notifies you in the title bar when a newer version is available"
+                  OffContent="Disabled — strict 0 KB offline mode (default)"
+                  Toggled="OnGitHubUpdatesToggled" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Polite Accessible Status Toast Bar -->
+        <InfoBar
+          x:Name="StatusInfoBar"
+          Grid.Row="1"
+          Margin="16,0,16,12"
+          IsOpen="False"
+          Severity="Informational"
+          AutomationProperties.LiveSetting="Polite" />
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

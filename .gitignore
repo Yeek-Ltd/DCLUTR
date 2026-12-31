@@ -1,0 +1,47 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# .NET / WinUI 3 build artifacts
+**/bin/
+**/obj/
+**/.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.nupkg
+*.snupkg
+AppPackages/
+BundleArtifacts/
+
+# Local release / installer outputs
+/dist/
+/installer/Output/
+*.msix
+*.msixbundle
+*.appx
+*.cer
+*.pfx
+
+# Internal dev planning docs & prototypes (excluded from public repo)
+/docs/
+
+# Sensitive / local runtime files
+.env
+.env.*
+*.key
+*.pem
+*.log
+*.jsonl
+*.reg
+dclutr-report.*
+prefs.txt
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

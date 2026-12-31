@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+  x:Class="Dclutr.Desktop.App"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  RequestedTheme="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- DCLUTR Brand & Semantic Theme Tokens (mirrored 1:1 from docs/ui-prototype.html) -->
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="DclutrSurfacePrimary" Color="#1E2530" />
+          <SolidColorBrush x:Key="DclutrSurfaceSecondary" Color="#171C25" />
+          <SolidColorBrush x:Key="DclutrSurfaceTertiary" Color="#262F3D" />
+          <SolidColorBrush x:Key="DclutrSurfaceSelected" Color="#263B54" />
+          <SolidColorBrush x:Key="DclutrBorderSubtle" Color="#2D3848" />
+          <SolidColorBrush x:Key="DclutrTextPrimary" Color="#F2F5F9" />
+          <SolidColorBrush x:Key="DclutrTextSecondary" Color="#C2CDDB" />
+          <SolidColorBrush x:Key="DclutrTextMuted" Color="#93A2B7" />
+          <SolidColorBrush x:Key="DclutrAccent" Color="#38A1F8" />
+          <SolidColorBrush x:Key="DclutrAccentSoft" Color="#1B324B" />
+          <SolidColorBrush x:Key="DclutrCyan" Color="#33C7F7" />
+          <SolidColorBrush x:Key="DclutrSafe" Color="#4CD080" />
+          <SolidColorBrush x:Key="DclutrSafeSoft" Color="#193326" />
+          <SolidColorBrush x:Key="DclutrReview" Color="#F5B74E" />
+          <SolidColorBrush x:Key="DclutrReviewSoft" Color="#342A18" />
+          <SolidColorBrush x:Key="DclutrCaution" Color="#FF7A70" />
+          <SolidColorBrush x:Key="DclutrCautionSoft" Color="#391E1E" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="DclutrSurfacePrimary" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DclutrSurfaceSecondary" Color="#F3F6FA" />
+          <SolidColorBrush x:Key="DclutrSurfaceTertiary" Color="#E6EDF5" />
+          <SolidColorBrush x:Key="DclutrSurfaceSelected" Color="#EBF5FF" />
+          <SolidColorBrush x:Key="DclutrBorderSubtle" Color="#DDE5EF" />
+          <SolidColorBrush x:Key="DclutrTextPrimary" Color="#141920" />
+          <SolidColorBrush x:Key="DclutrTextSecondary" Color="#435061" />
+          <SolidColorBrush x:Key="DclutrTextMuted" Color="#5F6E82" />
+          <SolidColorBrush x:Key="DclutrAccent" Color="#0072CE" />
+          <SolidColorBrush x:Key="DclutrAccentSoft" Color="#EBF5FF" />
+          <SolidColorBrush x:Key="DclutrCyan" Color="#00B4F0" />
+          <SolidColorBrush x:Key="DclutrSafe" Color="#0E7A3E" />
+          <SolidColorBrush x:Key="DclutrSafeSoft" Color="#ECF9F1" />
+          <SolidColorBrush x:Key="DclutrReview" Color="#9A5B00" />
+          <SolidColorBrush x:Key="DclutrReviewSoft" Color="#FFF8EB" />
+          <SolidColorBrush x:Key="DclutrCaution" Color="#B42318" />
+          <SolidColorBrush x:Key="DclutrCautionSoft" Color="#FEF2F2" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="HighContrast">
+          <SolidColorBrush x:Key="DclutrSurfacePrimary" Color="{ThemeResource SystemColorWindowColor}" />
+          <SolidColorBrush x:Key="DclutrSurfaceSecondary" Color="{ThemeResource SystemColorWindowColor}" />
+          <SolidColorBrush x:Key="DclutrSurfaceTertiary" Color="{ThemeResource SystemColorWindowColor}" />
+          <SolidColorBrush x:Key="DclutrSurfaceSelected" Color="{ThemeResource SystemColorHighlightColor}" />
+          <SolidColorBrush x:Key="DclutrBorderSubtle" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="DclutrTextPrimary" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="DclutrTextSecondary" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="DclutrTextMuted" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="DclutrAccent" Color="{ThemeResource SystemColorHighlightColor}" />
+          <SolidColorBrush x:Key="DclutrAccentSoft" Color="{ThemeResource SystemColorWindowColor}" />
+          <SolidColorBrush x:Key="DclutrCyan" Color="{ThemeResource SystemColorHighlightColor}" />
+          <SolidColorBrush x:Key="DclutrSafe" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="DclutrSafeSoft" Color="{ThemeResource SystemColorWindowColor}" />
+          <SolidColorBrush x:Key="DclutrReview" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="DclutrReviewSoft" Color="{ThemeResource SystemColorWindowColor}" />
+          <SolidColorBrush x:Key="DclutrCaution" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="DclutrCautionSoft" Color="{ThemeResource SystemColorWindowColor}" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

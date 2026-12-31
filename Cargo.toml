@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dclutr-core",
+    "crates/dclutr-ntfs",
+    "crates/dclutr-scanner",
+    "crates/dclutr-cleaner",
+    "crates/dclutr-uninstaller",
+    "crates/dclutr-inspect",
+    "crates/dclutr-dedup",
+    "crates/dclutr-safety",
+    "crates/dclutr-win",
+    "crates/dclutr-ffi",
+    "crates/dclutr-elevated",
+    "crates/dclutr-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["DCLUTR Contributors"]
+description = "Fast, accessible, privacy-first disk space analyzer, smart declutterer, and clean app uninstaller for Windows 11 & 10."
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

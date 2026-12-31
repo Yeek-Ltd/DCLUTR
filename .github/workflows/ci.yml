@@ -1,0 +1,38 @@
+name: DCLUTR CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-workspace:
+    name: Rust Core (fmt, clippy, test, cdylib)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run tests
+        run: cargo test --workspace
+      - name: Verify dclutr_core.dll build
+        run: cargo build -p dclutr-ffi
+
+  winui-desktop:
+    name: WinUI 3 Desktop Shell (.NET 9)
+    runs-on: windows-latest
+    needs: rust-workspace
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Restore WinUI 3 project
+        run: dotnet restore apps/Dclutr.Desktop/Dclutr.Desktop.csproj
+      - name: Build WinUI 3 project (x64)
+        run: dotnet build apps/Dclutr.Desktop/Dclutr.Desktop.csproj -c Release -p:Platform=x64 --no-restore

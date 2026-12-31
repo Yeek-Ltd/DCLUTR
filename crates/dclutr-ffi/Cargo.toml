@@ -1,0 +1,22 @@
+[package]
+name = "dclutr-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "dclutr_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+dclutr-cleaner = { path = "../dclutr-cleaner" }
+dclutr-core = { path = "../dclutr-core" }
+dclutr-dedup = { path = "../dclutr-dedup" }
+dclutr-inspect = { path = "../dclutr-inspect" }
+dclutr-safety = { path = "../dclutr-safety" }
+dclutr-scanner = { path = "../dclutr-scanner" }
+dclutr-uninstaller = { path = "../dclutr-uninstaller" }
+dclutr-win = { path = "../dclutr-win" }
+
+[lints]
+workspace = true
