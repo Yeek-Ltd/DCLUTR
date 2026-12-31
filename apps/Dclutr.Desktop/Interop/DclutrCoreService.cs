@@ -109,7 +109,7 @@ public sealed record AppItemModel(
     public string SizeDisplay => SizeBytes > 0 ? DclutrCoreService.FormatBytes(SizeBytes) : "Size N/A";
     public bool HasLeftovers => !string.IsNullOrEmpty(LeftoverPath) && LeftoverBytes > 0;
     public Visibility LeftoverBadgeVisibility => HasLeftovers ? Visibility.Visible : Visibility.Collapsed;
-    public string LeftoverBadgeText => $"+{DclutrCoreService.FormatBytes(LeftoverBytes)} leftovers";
+    public string LeftoverBadgeText => $"+{DclutrCoreService.FormatBytes(LeftoverBytes)} AppData";
     public string LastUsedDisplay => LastUsedDays switch
     {
         < 0 => "Unknown",
@@ -249,7 +249,8 @@ public sealed record QuarantineItemModel(
     ulong Bytes,
     bool HasRegBackup,
     string OriginalPath,
-    string Reason)
+    string Reason,
+    bool IsSelected = false)
 {
     public string SizeDisplay => DclutrCoreService.FormatBytes(Bytes);
     public string Subtitle => HasRegBackup

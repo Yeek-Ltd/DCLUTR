@@ -680,16 +680,24 @@
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Top Filter & Search Bar matching ui-prototype.html -->
-            <Grid Grid.Row="0" ColumnSpacing="10">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <TextBox x:Name="AppSearchBox" Width="210" PlaceholderText="Search installed apps..." TextChanged="OnAppSearchChanged" />
-              <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <!-- Top Filter & Search Bar (2 rows so horizontal scrollbar never covers pills) -->
+            <StackPanel Grid.Row="0" Spacing="8">
+              <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="AppSearchBox" MinWidth="180" HorizontalAlignment="Stretch" PlaceholderText="Search installed apps..." TextChanged="OnAppSearchChanged" />
+                <ComboBox x:Name="AppSortCombo" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnAppSortChanged" MinWidth="165">
+                  <ComboBoxItem Content="Sort: Largest" />
+                  <ComboBoxItem Content="Sort: Name A–Z" />
+                  <ComboBoxItem Content="Sort: Largest AppData" ToolTipService.ToolTip="Sort apps with the largest hidden AppData cache and config folders first" />
+                </ComboBox>
+                <Button Grid.Column="2" Content="Refresh" Click="OnRefreshApps" CornerRadius="10" />
+              </Grid>
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,12">
                   <Button x:Name="AppFilterAllBtn" Content="All Apps" Click="OnAppFilterAll" Padding="10,5" CornerRadius="10" FontSize="12" />
                   <Button x:Name="AppFilterLargeBtn" Content="Large &gt; 100 MB" Click="OnAppFilterLarge" Padding="10,5" CornerRadius="10" FontSize="12" />
                   <Button x:Name="AppFilterRarelyBtn" Content="Rarely Used" Click="OnAppFilterRarely" Padding="10,5" CornerRadius="10" FontSize="12" />
@@ -697,15 +705,7 @@
                   <Button x:Name="AppFilterProtectedBtn" Content="Protected OS" Click="OnAppFilterProtected" Padding="10,5" CornerRadius="10" FontSize="12" />
                 </StackPanel>
               </ScrollViewer>
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <ComboBox x:Name="AppSortCombo" SelectedIndex="0" SelectionChanged="OnAppSortChanged" MinWidth="150">
-                  <ComboBoxItem Content="Sort: Largest" />
-                  <ComboBoxItem Content="Sort: Name A–Z" />
-                  <ComboBoxItem Content="Sort: Most Leftovers" />
-                </ComboBox>
-                <Button Content="Refresh" Click="OnRefreshApps" CornerRadius="10" />
-              </StackPanel>
-            </Grid>
+            </StackPanel>
 
             <Border Grid.Row="1" CornerRadius="14" Padding="8" Background="{ThemeResource DclutrSurfaceSecondary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
               <ListView x:Name="AppsListView" SelectionChanged="OnAppSelected">
@@ -745,7 +745,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                           <TextBlock Text="{x:Bind SizeDisplay}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right" />
-                          <Border CornerRadius="8" Padding="7,2" Margin="0,4,0,0" HorizontalAlignment="Right" Background="{ThemeResource DclutrReviewSoft}" Visibility="{x:Bind LeftoverBadgeVisibility}">
+                          <Border CornerRadius="8" Padding="7,2" Margin="0,4,0,0" HorizontalAlignment="Right" Background="{ThemeResource DclutrReviewSoft}" Visibility="{x:Bind LeftoverBadgeVisibility}" ToolTipService.ToolTip="Hidden user AppData cache/config folder that can stay behind after uninstalling">
                             <TextBlock Text="{x:Bind LeftoverBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrReview}" />
                           </Border>
                         </StackPanel>
@@ -1036,31 +1036,52 @@
             <Border CornerRadius="16" Padding="18" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
               <StackPanel Spacing="10">
                 <Grid>
-                  <TextBlock Text="QUARANTINE VAULT (ONE-CLICK RESTORE)" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
-                  <Button HorizontalAlignment="Right" Content="Refresh Vault" Click="OnRefreshQuarantine" />
+                  <TextBlock Text="QUARANTINE VAULT (ONE-CLICK RESTORE)" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" VerticalAlignment="Center" />
+                  <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
+                    <Button Content="Select All" Click="OnSelectAllQuarantine" CornerRadius="8" Padding="10,5" FontSize="12" />
+                    <Button Content="Clear" Click="OnClearAllQuarantine" CornerRadius="8" Padding="10,5" FontSize="12" />
+                    <Button Content="Refresh Vault" Click="OnRefreshQuarantine" CornerRadius="8" Padding="10,5" FontSize="12" />
+                  </StackPanel>
                 </Grid>
-                <ListView x:Name="QuarantineListView" SelectionMode="Single">
+                <ListView x:Name="QuarantineListView" SelectionMode="None">
+                  <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                      <Setter Property="Padding" Value="0" />
+                    </Style>
+                  </ListView.ItemContainerStyle>
                   <ListView.ItemTemplate>
                     <DataTemplate x:DataType="interop:QuarantineItemModel">
-                      <Grid Padding="6,8">
+                      <Grid Padding="6,8" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" />
                           <ColumnDefinition Width="*" />
                           <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
+                        <CheckBox
+                          IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                          Click="OnQuarantineCheckClicked"
+                          Tag="{x:Bind Id}"
+                          MinWidth="0"
+                          Padding="0"
+                          VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
                           <TextBlock Text="{x:Bind OriginalPath}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
                           <TextBlock Text="{x:Bind Subtitle}" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" />
                         </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{x:Bind SizeDisplay}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind SizeDisplay}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
                       </Grid>
                     </DataTemplate>
                   </ListView.ItemTemplate>
                 </ListView>
+                <TextBlock x:Name="QuarantineSelectedText" Text="Selected: 0 items (0 B)" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextSecondary}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button Content="Restore Selected Item" Click="OnRestoreSelectedQuarantine" Style="{StaticResource AccentButtonStyle}" />
+                  <Button x:Name="QuarantineRestoreBtn" Content="Restore Selected" Click="OnRestoreSelectedQuarantine" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" />
                   <Button
+                    x:Name="QuarantinePurgeBtn"
                     Content="Permanently Delete Selected..."
                     Click="OnPurgeSelectedQuarantine"
+                    IsEnabled="False"
                     Foreground="{ThemeResource DclutrCaution}"
                     BorderBrush="{ThemeResource DclutrCaution}"
                     Background="{ThemeResource DclutrCautionSoft}" />

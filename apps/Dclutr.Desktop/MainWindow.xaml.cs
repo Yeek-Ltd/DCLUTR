@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
     private string _appFilterMode = "all";
     private List<AppItemModel> _allApps = new();
     private List<DuplicateGroupModel> _currentDuplicateGroups = new();
+    private List<QuarantineItemModel> _quarantineEntries = new();
     private bool _largeTextEnabled;
     private bool _closeToTray;
     private bool _suppressStartupToggleEvent;
@@ -2784,40 +2785,107 @@ public sealed partial class MainWindow : Window
     private void LoadQuarantineVault()
     {
         if (_core is null) return;
-        var entries = _core.LoadQuarantineEntries();
-        QuarantineListView.ItemsSource = entries;
-        NavHistoryBadge.Text = entries.Count.ToString();
+        _quarantineEntries = _core.LoadQuarantineEntries();
+        QuarantineListView.ItemsSource = _quarantineEntries;
+        NavHistoryBadge.Text = _quarantineEntries.Count.ToString();
+        UpdateQuarantineSelectionSummary();
     }
 
     private void OnRefreshQuarantine(object sender, RoutedEventArgs e) => LoadQuarantineVault();
 
-    private void OnRestoreSelectedQuarantine(object sender, RoutedEventArgs e)
+    private void OnQuarantineCheckClicked(object sender, RoutedEventArgs e)
     {
-        if (_core is null || QuarantineListView.SelectedItem is not QuarantineItemModel item) return;
-        if (_core.RestoreQuarantine(item.Id))
+        if (sender is not CheckBox cb || cb.Tag is not string id) return;
+        bool isChecked = cb.IsChecked == true;
+        for (int i = 0; i < _quarantineEntries.Count; i++)
         {
-            LoadQuarantineVault();
-            RefreshDriveHealthCard();
-            ShowToast("Restored", $"Restored {item.OriginalPath} to its original location.", InfoBarSeverity.Success);
+            if (string.Equals(_quarantineEntries[i].Id, id, StringComparison.Ordinal))
+            {
+                _quarantineEntries[i] = _quarantineEntries[i] with { IsSelected = isChecked };
+                break;
+            }
         }
-        else
+        UpdateQuarantineSelectionSummary();
+    }
+
+    private void OnSelectAllQuarantine(object sender, RoutedEventArgs e)
+    {
+        _quarantineEntries = _quarantineEntries.Select(q => q with { IsSelected = true }).ToList();
+        QuarantineListView.ItemsSource = _quarantineEntries;
+        UpdateQuarantineSelectionSummary();
+    }
+
+    private void OnClearAllQuarantine(object sender, RoutedEventArgs e)
+    {
+        _quarantineEntries = _quarantineEntries.Select(q => q with { IsSelected = false }).ToList();
+        QuarantineListView.ItemsSource = _quarantineEntries;
+        UpdateQuarantineSelectionSummary();
+    }
+
+    private void UpdateQuarantineSelectionSummary()
+    {
+        int count = 0;
+        ulong total = 0;
+        foreach (var q in _quarantineEntries)
         {
-            ShowToast("Restore Failed", "Destination already exists or quarantine entry is missing.", InfoBarSeverity.Warning);
+            if (q.IsSelected)
+            {
+                count++;
+                total += q.Bytes;
+            }
         }
+        QuarantineSelectedText.Text = $"Selected: {count} item{(count == 1 ? "" : "s")} ({DclutrCoreService.FormatBytes(total)})";
+        QuarantineRestoreBtn.IsEnabled = count > 0;
+        QuarantinePurgeBtn.IsEnabled = count > 0;
+    }
+
+    private async void OnRestoreSelectedQuarantine(object sender, RoutedEventArgs e)
+    {
+        if (_core is null) return;
+        var selected = _quarantineEntries.Where(q => q.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            ShowToast("Select Items", "Check one or more quarantined items first.", InfoBarSeverity.Informational);
+            return;
+        }
+
+        int restored = await Task.Run(() =>
+        {
+            int ok = 0;
+            foreach (var item in selected)
+            {
+                if (_core.RestoreQuarantine(item.Id)) ok++;
+            }
+            return ok;
+        });
+
+        LoadQuarantineVault();
+        RefreshDriveHealthCard();
+        ShowToast(
+            restored > 0 ? "Restored" : "Restore Failed",
+            restored > 0
+                ? $"Restored {restored}/{selected.Count} item(s) to their original locations."
+                : "Destinations already exist or quarantine entries are missing.",
+            restored > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }
 
     private async void OnPurgeSelectedQuarantine(object sender, RoutedEventArgs e)
     {
-        if (_core is null || QuarantineListView.SelectedItem is not QuarantineItemModel item)
+        if (_core is null) return;
+        var selected = _quarantineEntries.Where(q => q.IsSelected).ToList();
+        if (selected.Count == 0)
         {
-            ShowToast("Select an Item", "Select a quarantined item from the list first.", InfoBarSeverity.Informational);
+            ShowToast("Select Items", "Check one or more quarantined items first.", InfoBarSeverity.Informational);
             return;
         }
 
+        ulong totalBytes = 0;
+        foreach (var item in selected) totalBytes += item.Bytes;
+
         var dialog = new ContentDialog
         {
-            Title = "⚠ Permanently delete quarantined item?",
-            Content = $"Permanently delete \"{item.OriginalPath}\" ({item.SizeDisplay}) from the Quarantine Vault?\n\nThis CANNOT be undone and will free disk space immediately.",
+            Title = $"⚠ Permanently delete {selected.Count} quarantined item(s) ({DclutrCoreService.FormatBytes(totalBytes)})?",
+            Content = $"Permanently delete {selected.Count} selected item(s) ({DclutrCoreService.FormatBytes(totalBytes)}) from the Quarantine Vault?\n\nThis CANNOT be undone and will free disk space immediately.",
             PrimaryButtonText = "Permanently Delete",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -2825,36 +2893,42 @@ public sealed partial class MainWindow : Window
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
-        bool ok = await Task.Run(() => _core.PurgeQuarantine(item.Id));
-        if (ok)
+        int purged = await Task.Run(() =>
         {
-            LoadQuarantineVault();
-            RefreshDriveHealthCard();
-            ShowToast("Purged from Quarantine", $"Freed {item.SizeDisplay} by permanently deleting quarantined item.", InfoBarSeverity.Success);
-        }
-        else
-        {
-            ShowToast("Purge Failed", "Could not delete quarantined item (entry may already be removed or locked).", InfoBarSeverity.Warning);
-        }
+            int ok = 0;
+            foreach (var item in selected)
+            {
+                if (_core.PurgeQuarantine(item.Id)) ok++;
+            }
+            return ok;
+        });
+
+        LoadQuarantineVault();
+        RefreshDriveHealthCard();
+        ShowToast(
+            purged > 0 ? "Purged from Quarantine" : "Purge Failed",
+            purged > 0
+                ? $"Permanently deleted {purged}/{selected.Count} item(s) ({DclutrCoreService.FormatBytes(totalBytes)})."
+                : "Could not delete selected quarantined items (entries may already be removed or locked).",
+            purged > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }
 
     private async void OnEmptyQuarantineVault(object sender, RoutedEventArgs e)
     {
         if (_core is null) return;
-        var current = QuarantineListView.ItemsSource as List<QuarantineItemModel>;
-        if (current is null || current.Count == 0)
+        if (_quarantineEntries.Count == 0)
         {
             ShowToast("Vault Already Empty", "There are no items in the Quarantine Vault.", InfoBarSeverity.Informational);
             return;
         }
 
         ulong totalBytes = 0;
-        foreach (var item in current) totalBytes += item.Bytes;
+        foreach (var item in _quarantineEntries) totalBytes += item.Bytes;
 
         var dialog = new ContentDialog
         {
             Title = $"⚠ Empty Quarantine Vault ({DclutrCoreService.FormatBytes(totalBytes)})?",
-            Content = $"Permanently delete all {current.Count} quarantined item(s) ({DclutrCoreService.FormatBytes(totalBytes)})?\n\nThis CANNOT be undone and will free disk space immediately.",
+            Content = $"Permanently delete all {_quarantineEntries.Count} quarantined item(s) ({DclutrCoreService.FormatBytes(totalBytes)})?\n\nThis CANNOT be undone and will free disk space immediately.",
             PrimaryButtonText = "Empty Vault Permanently",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
