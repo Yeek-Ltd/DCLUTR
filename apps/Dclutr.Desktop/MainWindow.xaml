@@ -11,6 +11,15 @@
   </Window.SystemBackdrop>
 
   <Grid x:Name="RootGrid" Background="{ThemeResource DclutrWindowBg}">
+    <Grid.KeyboardAccelerators>
+      <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="OnKeyboardAcceleratorInvoked" />
+      <KeyboardAccelerator Key="Number2" Modifiers="Control" Invoked="OnKeyboardAcceleratorInvoked" />
+      <KeyboardAccelerator Key="Number3" Modifiers="Control" Invoked="OnKeyboardAcceleratorInvoked" />
+      <KeyboardAccelerator Key="Number4" Modifiers="Control" Invoked="OnKeyboardAcceleratorInvoked" />
+      <KeyboardAccelerator Key="Number5" Modifiers="Control" Invoked="OnKeyboardAcceleratorInvoked" />
+      <KeyboardAccelerator Key="Number6" Modifiers="Control" Invoked="OnKeyboardAcceleratorInvoked" />
+      <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="OnKeyboardAcceleratorInvoked" />
+    </Grid.KeyboardAccelerators>
     <Grid.RowDefinitions>
       <RowDefinition Height="48" />
       <RowDefinition Height="*" />
@@ -31,7 +40,7 @@
       <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
         <Image Source="ms-appx:///Assets/Dclutr.png" Width="26" Height="26" AutomationProperties.Name="DCLUTR Logo" />
         <TextBlock Text="DCLUTR" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextPrimary}" />
-        <TextBlock x:Name="OsBadgeText" Text="v0.1.4 • Windows 11" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextMuted}" />
+        <TextBlock x:Name="OsBadgeText" Text="v0.1.5 • Windows 11" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextMuted}" />
 
         <!-- Interactive 100% Local • Offline Privacy Manifest Pill -->
         <Button
@@ -165,7 +174,7 @@
         <StackPanel Grid.Row="0" Spacing="4">
           <TextBlock Text="WORKSPACES" FontSize="11" FontWeight="SemiBold" Margin="10,4,0,6" Foreground="{ThemeResource DclutrTextMuted}" />
 
-          <Button x:Name="NavAnalyzerBtn" Click="OnNavAnalyzer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+          <Button x:Name="NavAnalyzerBtn" Click="OnNavAnalyzer" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Space Analyzer (Ctrl+1)">
             <Grid>
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <FontIcon Glyph="&#xE7B8;" FontSize="14" />
@@ -175,7 +184,7 @@
             </Grid>
           </Button>
 
-          <Button x:Name="NavDeclutterBtn" Click="OnNavDeclutter" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+          <Button x:Name="NavDeclutterBtn" Click="OnNavDeclutter" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Smart Declutter (Ctrl+2)">
             <Grid>
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <FontIcon Glyph="&#xE74D;" FontSize="14" />
@@ -190,7 +199,7 @@
             </Grid>
           </Button>
 
-          <Button x:Name="NavUninstallerBtn" Click="OnNavUninstaller" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+          <Button x:Name="NavUninstallerBtn" Click="OnNavUninstaller" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Clean Uninstaller (Ctrl+3)">
             <Grid>
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <FontIcon Glyph="&#xE71D;" FontSize="14" />
@@ -202,7 +211,7 @@
             </Grid>
           </Button>
 
-          <Button x:Name="NavDuplicatesBtn" Click="OnNavDuplicates" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+          <Button x:Name="NavDuplicatesBtn" Click="OnNavDuplicates" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Duplicates (Ctrl+4)">
             <Grid>
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <FontIcon Glyph="&#xE8C8;" FontSize="14" />
@@ -217,7 +226,7 @@
             </Grid>
           </Button>
 
-          <Button x:Name="NavQuarantineBtn" Click="OnNavQuarantine" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+          <Button x:Name="NavQuarantineBtn" Click="OnNavQuarantine" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Quarantine (Ctrl+5)">
             <Grid>
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <FontIcon Glyph="&#xE81C;" FontSize="14" />
@@ -229,7 +238,7 @@
             </Grid>
           </Button>
 
-          <Button x:Name="NavSettingsBtn" Click="OnNavSettings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0">
+          <Button x:Name="NavSettingsBtn" Click="OnNavSettings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" CornerRadius="10" Padding="12,10" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Settings (Ctrl+6)">
             <StackPanel Orientation="Horizontal" Spacing="10">
               <FontIcon Glyph="&#xE713;" FontSize="14" />
               <TextBlock Text="Settings" FontSize="13" />
@@ -334,8 +343,8 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" VerticalAlignment="Center">
               <TextBox
                 x:Name="AnalyzerSearchBox"
-                Width="220"
-                PlaceholderText="Fuzzy search (iso, >100mb)..."
+                Width="230"
+                PlaceholderText="Fuzzy search (iso, >100mb)... Ctrl+K"
                 TextChanged="OnAnalyzerSearchChanged" />
               <Button
                 x:Name="RescanBtn"
@@ -349,6 +358,13 @@
                   <TextBlock x:Name="RescanLabel" Text="Scan" FontSize="13" FontWeight="SemiBold" Foreground="White" />
                 </StackPanel>
               </Button>
+              <Button
+                x:Name="CancelScanBtn"
+                Content="Cancel"
+                Click="OnCancelScanClicked"
+                Visibility="Collapsed"
+                CornerRadius="10"
+                Padding="12,7" />
             </StackPanel>
           </Grid>
 
@@ -369,28 +385,100 @@
                 <RowDefinition Height="*" />
               </Grid.RowDefinitions>
 
-              <!-- Breadcrumb / Path + Engine Stats Row -->
-              <Grid Grid.Row="0">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <Button x:Name="BackFolderBtn" Content="← Up" Click="OnNavigateUp" IsEnabled="False" Padding="10,4" CornerRadius="8" />
-                  <TextBlock x:Name="CurrentPathText" Text="Select a drive above or click Browse..." FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="460" />
-                </StackPanel>
-                <TextBlock x:Name="ScanStatsText" HorizontalAlignment="Right" VerticalAlignment="Center" Text="Ready — Rust core loaded" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+              <!-- Breadcrumb / Path + Strata|Sunburst Toggle + Engine Stats Row -->
+              <Grid Grid.Row="0" ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="BackFolderBtn" Grid.Column="0" Content="← Up" Click="OnNavigateUp" IsEnabled="False" Padding="10,4" CornerRadius="8" VerticalAlignment="Center" />
+                <ScrollViewer
+                  Grid.Column="1"
+                  HorizontalScrollBarVisibility="Auto"
+                  VerticalScrollBarVisibility="Disabled"
+                  VerticalAlignment="Center">
+                  <StackPanel x:Name="BreadcrumbPanel" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
+                </ScrollViewer>
+                <TextBlock x:Name="ScanStatsText" Grid.Column="2" VerticalAlignment="Center" Text="Ready — Rust core loaded" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+                <Border
+                  Grid.Column="3"
+                  CornerRadius="8"
+                  Padding="2"
+                  BorderThickness="1"
+                  BorderBrush="{ThemeResource DclutrBorderSubtle}"
+                  Background="{ThemeResource DclutrSurfaceSecondary}"
+                  VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button
+                      x:Name="VizStrataBtn"
+                      Content="Strata"
+                      Click="OnVizStrataClicked"
+                      Padding="10,4"
+                      CornerRadius="6"
+                      BorderThickness="0"
+                      Background="{ThemeResource DclutrSurfacePrimary}"
+                      FontSize="12"
+                      FontWeight="SemiBold" />
+                    <Button
+                      x:Name="VizSunburstBtn"
+                      Content="Sunburst"
+                      Click="OnVizSunburstClicked"
+                      Padding="10,4"
+                      CornerRadius="6"
+                      BorderThickness="0"
+                      Background="Transparent"
+                      FontSize="12" />
+                  </StackPanel>
+                </Border>
               </Grid>
 
               <!-- Storage Strata Ribbon Card -->
-              <Border Grid.Row="1" CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+              <Border x:Name="VizStrataCard" Grid.Row="1" CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
                 <StackPanel Spacing="8">
-                  <Grid>
-                    <TextBlock Text="STORAGE STRATA" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
-                    <TextBlock x:Name="StrataSummaryText" HorizontalAlignment="Right" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" />
+                  <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="STORAGE STRATA" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StrataHoverText" Grid.Column="1" Text="Hover a segment to inspect" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource DclutrAccent}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StrataSummaryText" Grid.Column="2" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" VerticalAlignment="Center" />
                   </Grid>
                   <Grid x:Name="StrataRibbonGrid" Height="34" CornerRadius="8" Background="{ThemeResource DclutrSurfaceSecondary}" Padding="2" />
                 </StackPanel>
               </Border>
 
+              <!-- Sunburst Ring Card (toggled via Strata | Sunburst switcher) -->
+              <Border x:Name="VizSunburstCard" Grid.Row="1" Visibility="Collapsed" CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                <StackPanel Spacing="8">
+                  <Grid>
+                    <TextBlock Text="SUNBURST RING" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="SunburstHoverText" HorizontalAlignment="Right" Text="Hover or click a ring slice • Double-click to open" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" VerticalAlignment="Center" />
+                  </Grid>
+                  <Grid ColumnSpacing="18">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="230" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0" Width="220" Height="220" HorizontalAlignment="Center" VerticalAlignment="Center">
+                      <Canvas x:Name="SunburstCanvas" Width="220" Height="220" />
+                      <StackPanel IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="104">
+                        <TextBlock x:Name="SunburstCenterSizeText" Text="0 B" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center" />
+                        <TextBlock x:Name="SunburstCenterLabelText" Text="Drive" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Grid>
+                    <ScrollViewer Grid.Column="1" MaxHeight="220" VerticalScrollBarVisibility="Auto" VerticalAlignment="Center">
+                      <StackPanel x:Name="SunburstLegendPanel" Spacing="6" />
+                    </ScrollViewer>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
               <!-- Interactive Visual Breakdown Block Grid (4-column cards like ui-prototype.html) -->
-              <StackPanel Grid.Row="2" Spacing="6">
+              <StackPanel x:Name="VisualBreakdownSection" Grid.Row="2" Spacing="6">
                 <TextBlock Text="VISUAL BREAKDOWN" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
                 <Grid x:Name="VisualBreakdownGrid" ColumnSpacing="10" RowSpacing="10" />
               </StackPanel>
@@ -443,10 +531,43 @@
               <StackPanel Spacing="12">
                 <TextBlock Text="QUICK PREVIEW INSPECTOR" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
                 <Border CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
-                  <StackPanel Spacing="6">
-                    <TextBlock x:Name="InspectorNameText" Text="Select an item" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" />
-                    <TextBlock x:Name="InspectorTypeText" Text="Magic-byte type appears here" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
-                    <TextBlock x:Name="InspectorSizeText" Text="—" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource DclutrAccent}" />
+                  <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                      </Grid.ColumnDefinitions>
+                      <Border x:Name="InspectorIconBorder" Width="44" Height="44" CornerRadius="12" Background="{ThemeResource DclutrAccentSoft}" VerticalAlignment="Center">
+                        <FontIcon x:Name="InspectorGlyph" Glyph="&#xE8B7;" FontSize="20" Foreground="{ThemeResource DclutrAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                        <TextBlock x:Name="InspectorNameText" Text="Select an item" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                        <Border x:Name="InspectorSafetyBadge" HorizontalAlignment="Left" CornerRadius="8" Padding="8,2" Background="{ThemeResource DclutrSurfaceTertiary}">
+                          <TextBlock x:Name="InspectorSafetyBadgeText" Text="Ready" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextSecondary}" />
+                        </Border>
+                      </StackPanel>
+                    </Grid>
+
+                    <!-- 4-row metadata table -->
+                    <StackPanel Spacing="0">
+                      <Grid Padding="0,6" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                        <TextBlock Text="Allocated Size" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+                        <TextBlock x:Name="InspectorSizeValue" Text="—" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource DclutrAccent}" />
+                      </Grid>
+                      <Grid Padding="0,6" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                        <TextBlock Text="File Count" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+                        <TextBlock x:Name="InspectorFilesValue" Text="—" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" />
+                      </Grid>
+                      <Grid Padding="0,6" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                        <TextBlock Text="Detected Type" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+                        <TextBlock x:Name="InspectorTypeValue" Text="—" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="150" />
+                      </Grid>
+                      <Grid Padding="0,6" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                        <TextBlock Text="Last Modified" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+                        <TextBlock x:Name="InspectorModifiedValue" Text="—" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" />
+                      </Grid>
+                    </StackPanel>
+
                     <TextBlock x:Name="InspectorPathText" Text="" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource DclutrTextMuted}" TextWrapping="Wrap" />
                   </StackPanel>
                 </Border>
@@ -518,35 +639,10 @@
 
           <ProgressBar x:Name="DeclutterProgressBar" Grid.Row="1" IsIndeterminate="True" Visibility="Collapsed" Height="3" />
 
-          <!-- Readable Category Cards List -->
-          <Border Grid.Row="2" CornerRadius="14" Padding="8" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
-            <ListView
-              x:Name="DeclutterListView"
-              SelectionMode="Multiple"
-              SelectionChanged="OnDeclutterSelectionChanged">
-              <ListView.ItemTemplate>
-                <DataTemplate x:DataType="interop:CleanupItemModel">
-                  <Grid Padding="10,12" ColumnSpacing="14">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="5">
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="{x:Bind FriendlyTitle}" FontSize="15" FontWeight="SemiBold" />
-                        <Border CornerRadius="10" Padding="8,2" Background="{x:Bind BadgeBackground}" VerticalAlignment="Center">
-                          <TextBlock Text="{x:Bind BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{x:Bind BadgeForeground}" />
-                        </Border>
-                      </StackPanel>
-                      <TextBlock Text="{x:Bind ShortReason}" FontSize="13" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
-                      <TextBlock Text="{x:Bind Path}" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{ThemeResource DclutrTextMuted}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="1" Text="{x:Bind SizeDisplay}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-                  </Grid>
-                </DataTemplate>
-              </ListView.ItemTemplate>
-            </ListView>
-          </Border>
+          <!-- Collapsible Grouped Category Cards -->
+          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="DeclutterGroupsPanel" Spacing="10" Padding="0,0,4,0" />
+          </ScrollViewer>
 
           <!-- Bottom Action Bar -->
           <Border Grid.Row="3" CornerRadius="14" Padding="16,12" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
@@ -591,16 +687,21 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBox x:Name="AppSearchBox" Width="220" PlaceholderText="Search installed apps..." TextChanged="OnAppSearchChanged" />
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Button x:Name="AppFilterAllBtn" Content="All Apps" Click="OnAppFilterAll" Padding="10,5" CornerRadius="10" FontSize="12" />
-                <Button x:Name="AppFilterLargeBtn" Content="Large &gt; 100 MB" Click="OnAppFilterLarge" Padding="10,5" CornerRadius="10" FontSize="12" />
-                <Button x:Name="AppFilterProtectedBtn" Content="Protected OS" Click="OnAppFilterProtected" Padding="10,5" CornerRadius="10" FontSize="12" />
-              </StackPanel>
+              <TextBox x:Name="AppSearchBox" Width="210" PlaceholderText="Search installed apps..." TextChanged="OnAppSearchChanged" />
+              <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Button x:Name="AppFilterAllBtn" Content="All Apps" Click="OnAppFilterAll" Padding="10,5" CornerRadius="10" FontSize="12" />
+                  <Button x:Name="AppFilterLargeBtn" Content="Large &gt; 100 MB" Click="OnAppFilterLarge" Padding="10,5" CornerRadius="10" FontSize="12" />
+                  <Button x:Name="AppFilterRarelyBtn" Content="Rarely Used" Click="OnAppFilterRarely" Padding="10,5" CornerRadius="10" FontSize="12" />
+                  <Button x:Name="AppFilterPortableBtn" Content="Unlisted / Portable" Click="OnAppFilterPortable" Padding="10,5" CornerRadius="10" FontSize="12" />
+                  <Button x:Name="AppFilterProtectedBtn" Content="Protected OS" Click="OnAppFilterProtected" Padding="10,5" CornerRadius="10" FontSize="12" />
+                </StackPanel>
+              </ScrollViewer>
               <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <ComboBox x:Name="AppSortCombo" SelectedIndex="0" SelectionChanged="OnAppSortChanged" MinWidth="135">
+                <ComboBox x:Name="AppSortCombo" SelectedIndex="0" SelectionChanged="OnAppSortChanged" MinWidth="150">
                   <ComboBoxItem Content="Sort: Largest" />
                   <ComboBoxItem Content="Sort: Name A–Z" />
+                  <ComboBoxItem Content="Sort: Most Leftovers" />
                 </ComboBox>
                 <Button Content="Refresh" Click="OnRefreshApps" CornerRadius="10" />
               </StackPanel>
@@ -640,10 +741,13 @@
                               <TextBlock Text="{x:Bind BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextSecondary}" />
                             </Border>
                           </StackPanel>
-                          <TextBlock Text="{x:Bind Publisher}" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{x:Bind SubtitleText}" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                           <TextBlock Text="{x:Bind SizeDisplay}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right" />
+                          <Border CornerRadius="8" Padding="7,2" Margin="0,4,0,0" HorizontalAlignment="Right" Background="{ThemeResource DclutrReviewSoft}" Visibility="{x:Bind LeftoverBadgeVisibility}">
+                            <TextBlock Text="{x:Bind LeftoverBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrReview}" />
+                          </Border>
                         </StackPanel>
                       </Grid>
                     </Border>
@@ -746,6 +850,7 @@
                 <TextBox x:Name="DupTargetBox" Width="260" PlaceholderText="Drive or folder to scan for duplicates..." />
                 <Button Content="Browse..." Click="OnBrowseDupFolderClicked" CornerRadius="10" ToolTipService.ToolTip="Choose a drive or folder to scan for duplicates" />
                 <Button Content="Scan for Duplicates" Click="OnScanDuplicates" Style="{StaticResource AccentButtonStyle}" CornerRadius="10" />
+                <Button x:Name="CancelDupScanBtn" Content="Cancel" Click="OnCancelDupScanClicked" Visibility="Collapsed" CornerRadius="10" />
               </StackPanel>
               <TextBlock x:Name="DuplicatesResultText" Text="Select a drive or folder and click Scan for Duplicates." FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
             </StackPanel>

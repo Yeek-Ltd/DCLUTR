@@ -122,7 +122,10 @@ impl QuarantineVault {
             .map_err(|e| SafetyError::Io(format!("create entry dir: {e}")))?;
 
         let payload_path = entry_dir.join("payload");
-        move_path_safe(source, &payload_path)?;
+        if let Err(err) = move_path_safe(source, &payload_path) {
+            let _ = fs::remove_dir_all(&entry_dir);
+            return Err(err);
+        }
 
         let has_reg_backup = if let Some(reg_text) = reg_backup_content {
             fs::write(entry_dir.join("backup.reg"), reg_text)
@@ -167,6 +170,9 @@ impl QuarantineVault {
     /// One-Click Restore: moves a quarantined item back to its exact `original_path`
     /// (refuses to silently clobber an existing file at the destination).
     pub fn restore_entry(&self, id: &str) -> Result<QuarantineEntry, SafetyError> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+            return Err(SafetyError::NotFound(id.to_string()));
+        }
         let entry_dir = self.root_dir.join(id);
         let manifest_path = entry_dir.join("manifest.tsv");
         let entry = read_manifest(&manifest_path)?;

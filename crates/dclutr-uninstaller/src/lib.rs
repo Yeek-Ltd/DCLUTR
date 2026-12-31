@@ -381,6 +381,12 @@ mod win_reg {
                         let display_icon = query_string(child_key, "DisplayIcon");
                         let est_kb =
                             u64::from(query_dword(child_key, "EstimatedSize").unwrap_or(0));
+                        let mut true_bytes = est_kb * 1024;
+                        if true_bytes == 0
+                            && let Some(ref loc) = install_location
+                        {
+                            true_bytes = estimate_install_dir_bytes(loc);
+                        }
                         let protected = is_protected_app(&display_name, publisher.as_deref());
 
                         apps.push(InstalledApp {
@@ -392,7 +398,7 @@ mod win_reg {
                             uninstall_string,
                             display_icon,
                             source: AppSource::Win32,
-                            mft_true_bytes: est_kb * 1024,
+                            mft_true_bytes: true_bytes,
                             protected,
                         });
                     }
@@ -412,6 +418,70 @@ mod win_reg {
 
         apps.sort_unstable_by_key(|a| std::cmp::Reverse(a.mft_true_bytes));
         apps
+    }
+
+    fn estimate_install_dir_bytes(raw_path: &str) -> u64 {
+        use std::path::Path;
+
+        let trimmed = raw_path
+            .trim()
+            .trim_matches('"')
+            .trim_end_matches(['\\', '/']);
+        if trimmed.is_empty() {
+            return 0;
+        }
+        let lower = trimmed.replace('/', "\\").to_ascii_lowercase();
+        if lower.len() <= 2 && lower.ends_with(':') {
+            return 0;
+        }
+        if lower.len() > 2 && lower.as_bytes()[1] == b':' {
+            let rel = &lower[2..];
+            if matches!(
+                rel,
+                "\\windows"
+                    | "\\program files"
+                    | "\\program files (x86)"
+                    | "\\users"
+                    | "\\programdata"
+            ) {
+                return 0;
+            }
+        }
+        let path = Path::new(trimmed);
+        if !path.is_dir() {
+            return 0;
+        }
+        let mut remaining = 500usize;
+        dir_bytes_capped(path, 3, &mut remaining)
+    }
+
+    fn dir_bytes_capped(dir: &std::path::Path, depth: u8, remaining: &mut usize) -> u64 {
+        if depth == 0 || *remaining == 0 {
+            return 0;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut sum = 0u64;
+        for entry in rd.flatten() {
+            if *remaining == 0 {
+                break;
+            }
+            let p = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                sum = sum.saturating_add(dir_bytes_capped(&p, depth - 1, remaining));
+            } else {
+                *remaining = remaining.saturating_sub(1);
+                sum = sum.saturating_add(meta.len());
+            }
+        }
+        sum
     }
 }
 

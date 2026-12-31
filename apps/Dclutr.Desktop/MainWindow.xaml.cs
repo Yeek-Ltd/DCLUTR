@@ -9,16 +9,25 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using WinRT.Interop;
+using Path = System.IO.Path;
+using XamlPath = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Dclutr.Desktop;
 
 public sealed partial class MainWindow : Window
 {
     private readonly DclutrCoreService? _core;
-    private readonly Stack<uint> _navHistory = new();
+    private readonly List<(uint NodeId, string Label, ulong AllocatedBytes)> _breadcrumbTrail = new();
+    private List<ChildItemModel> _currentVisualChildren = new();
+    private string _activeVizMode = "strata";
+    private List<CleanupItemModel> _declutterItems = new();
+    private readonly HashSet<string> _selectedDeclutterPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expandedDeclutterCategories = new(StringComparer.OrdinalIgnoreCase);
     private uint _currentNodeId;
     private uint _visualRootNodeId;
     private uint? _selectedBreakdownNodeId;
@@ -45,7 +54,10 @@ public sealed partial class MainWindow : Window
     private string _closePreference = "ask"; // "ask" | "tray" | "exit"
     private SystemTrayIcon? _trayIcon;
     private string _activeThemeKey = "dark";
-    private const string CurrentAppVersion = "v0.1.4";
+    private string _activeWorkspaceKey = "analyzer";
+    private int _scanGeneration;
+    private int _dupScanGeneration;
+    private const string CurrentAppVersion = "v0.1.5";
     private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLUTR/releases/latest";
     private const string AllowedReleaseDownloadPrefix = "https://github.com/yeekcay/DCLUTR/releases/download/";
     private string _pendingUpdateVersion = string.Empty;
@@ -83,7 +95,7 @@ public sealed partial class MainWindow : Window
             RailCoreStatusText.Text = $"Offline • Rust ABI v{_core.AbiVersion}";
             string userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             _activeScanTarget = "C:\\";
-            CurrentPathText.Text = _activeScanTarget;
+            RenderBreadcrumbs();
             DupTargetBox.Text = userHome;
 
             _suppressStartupToggleEvent = true;
@@ -91,8 +103,9 @@ public sealed partial class MainWindow : Window
             _suppressStartupToggleEvent = false;
             UpdateActiveBgBanner();
 
-            LoadInstalledApps();
             LoadQuarantineVault();
+            _ = SweepExpiredQuarantineOnStartupAsync();
+            _ = LoadInstalledAppsAsync();
             _ = RunPcClutterScanAsync();
         }
         catch (Exception ex)
@@ -110,12 +123,28 @@ public sealed partial class MainWindow : Window
             _core?.Dispose();
             Environment.Exit(0);
         };
-        ApplyThemeSelection("dark");
+        ApplyThemeSelection(_activeThemeKey, save: false);
+        if (_largeTextEnabled)
+        {
+            FontToggleBtn.Content = "A-";
+            ApplyFontScaleDelta(RootGrid, 2.0);
+        }
         SelectWorkspace("analyzer");
 
         if (_autoUpdateEnabled)
         {
             _ = CheckGitHubUpdatesAsync(showPopupIfFound: true);
+        }
+    }
+
+    private async Task SweepExpiredQuarantineOnStartupAsync()
+    {
+        if (_core is null) return;
+        uint removed = await Task.Run(() => _core.SweepExpiredQuarantine());
+        if (removed > 0)
+        {
+            LoadQuarantineVault();
+            RefreshDriveHealthCard();
         }
     }
 
@@ -147,6 +176,16 @@ public sealed partial class MainWindow : Window
                         _autoUpdateEnabled = trimmed[11..].Equals("1", StringComparison.OrdinalIgnoreCase)
                                           || trimmed[11..].Equals("true", StringComparison.OrdinalIgnoreCase);
                     }
+                    else if (trimmed.StartsWith("theme=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string t = trimmed[6..].ToLowerInvariant();
+                        if (t is "dark" or "light" or "hc") _activeThemeKey = t;
+                    }
+                    else if (trimmed.StartsWith("largetext=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _largeTextEnabled = trimmed[10..].Equals("1", StringComparison.OrdinalIgnoreCase)
+                                         || trimmed[10..].Equals("true", StringComparison.OrdinalIgnoreCase);
+                    }
                 }
             }
         }
@@ -172,7 +211,9 @@ public sealed partial class MainWindow : Window
             File.WriteAllLines(PrefsFilePath, new[]
             {
                 $"close={_closePreference}",
-                $"autoupdate={(_autoUpdateEnabled ? "1" : "0")}"
+                $"autoupdate={(_autoUpdateEnabled ? "1" : "0")}",
+                $"theme={_activeThemeKey}",
+                $"largetext={(_largeTextEnabled ? "1" : "0")}"
             });
         }
         catch { }
@@ -297,7 +338,7 @@ public sealed partial class MainWindow : Window
                     ulong free = (ulong)d.AvailableFreeSpace;
                     ulong used = total - free;
                     double pct = Math.Clamp((double)used / total * 100.0, 0, 100);
-                    return new DriveHealthModel(d.Name, d.VolumeLabel, d.DriveFormat, used, free, pct);
+                    return new DriveHealthModel(d.Name, d.VolumeLabel, d.DriveFormat, used, free, pct, _activeThemeKey);
                 })
                 .ToList();
 
@@ -403,6 +444,7 @@ public sealed partial class MainWindow : Window
 
     private void SelectWorkspace(string key)
     {
+        _activeWorkspaceKey = key;
         WorkspaceAnalyzer.Visibility = key == "analyzer" ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceDeclutter.Visibility = key == "declutter" ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceUninstaller.Visibility = key == "uninstaller" ? Visibility.Visible : Visibility.Collapsed;
@@ -446,11 +488,49 @@ public sealed partial class MainWindow : Window
     }
     private void OnNavSettings(object sender, RoutedEventArgs e) => SelectWorkspace("settings");
 
+    private void OnKeyboardAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        switch (sender.Key)
+        {
+            case VirtualKey.Number1:
+                SelectWorkspace("analyzer");
+                args.Handled = true;
+                break;
+            case VirtualKey.Number2:
+                SelectWorkspace("declutter");
+                args.Handled = true;
+                break;
+            case VirtualKey.Number3:
+                SelectWorkspace("uninstaller");
+                args.Handled = true;
+                break;
+            case VirtualKey.Number4:
+                SelectWorkspace("duplicates");
+                args.Handled = true;
+                break;
+            case VirtualKey.Number5:
+                LoadQuarantineVault();
+                SelectWorkspace("quarantine");
+                args.Handled = true;
+                break;
+            case VirtualKey.Number6:
+                SelectWorkspace("settings");
+                args.Handled = true;
+                break;
+            case VirtualKey.K:
+                SelectWorkspace("analyzer");
+                AnalyzerSearchBox.Focus(FocusState.Programmatic);
+                args.Handled = true;
+                break;
+        }
+    }
+
     private void OnToggleFontScale(object sender, RoutedEventArgs e)
     {
         _largeTextEnabled = !_largeTextEnabled;
         FontToggleBtn.Content = _largeTextEnabled ? "A-" : "A+";
         ApplyFontScaleDelta(RootGrid, _largeTextEnabled ? 2.0 : -2.0);
+        SavePreferences();
         ShowToast(
             "Text Comfort",
             _largeTextEnabled ? "Comfortable larger text mode enabled." : "Standard text size restored.",
@@ -479,10 +559,14 @@ public sealed partial class MainWindow : Window
     private void OnSelectDarkTheme(object sender, RoutedEventArgs e) => ApplyThemeSelection("dark");
     private void OnSelectHighContrastTheme(object sender, RoutedEventArgs e) => ApplyThemeSelection("hc");
 
-    private void ApplyThemeSelection(string key)
+    private void ApplyThemeSelection(string key, bool save = true)
     {
         _activeThemeKey = key;
         RootGrid.RequestedTheme = key == "light" ? ElementTheme.Light : ElementTheme.Dark;
+        if (save)
+        {
+            SavePreferences();
+        }
 
         var activeBg = (Brush)Application.Current.Resources["DclutrSurfacePrimary"];
         var transparent = new SolidColorBrush(Colors.Transparent);
@@ -495,15 +579,33 @@ public sealed partial class MainWindow : Window
         {
             RootGrid.BorderThickness = new Thickness(2);
             RootGrid.BorderBrush = new SolidColorBrush(Colors.Yellow);
-            ShowToast(
-                "High-Contrast Mode",
-                "High-contrast outline enabled. DCLUTR also adapts automatically to Windows Contrast Themes.",
-                InfoBarSeverity.Informational);
+            if (save)
+            {
+                ShowToast(
+                    "High-Contrast Mode",
+                    "High-contrast outline enabled. DCLUTR also adapts automatically to Windows Contrast Themes.",
+                    InfoBarSeverity.Informational);
+            }
         }
         else
         {
             RootGrid.BorderThickness = new Thickness(0);
         }
+
+        RefreshDriveHealthCard();
+        LoadCleanupCandidates();
+        RenderBreadcrumbs();
+        if (_currentVisualChildren.Count > 0)
+        {
+            RenderStrataRibbon(_currentVisualChildren);
+            RenderVisualBreakdownCards(_currentVisualChildren);
+            if (_activeVizMode == "sunburst")
+            {
+                RenderSunburstChart(_currentVisualChildren);
+            }
+        }
+        UpdateAppFilterPills();
+        SelectWorkspace(_activeWorkspaceKey);
     }
 
     private async void OnGitHubUpdatesToggled(object sender, RoutedEventArgs e)
@@ -524,7 +626,7 @@ public sealed partial class MainWindow : Window
 
         ShowToast(
             "Checking for Updates...",
-            "Checking GitHub Releases (yeekcay/DCLTR) for a newer version...",
+            "Checking GitHub Releases (yeekcay/DCLUTR) for a newer version...",
             InfoBarSeverity.Informational);
         await CheckGitHubUpdatesAsync(showPopupIfFound: true, notifyUpToDate: true);
     }
@@ -534,7 +636,7 @@ public sealed partial class MainWindow : Window
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("DCLUTR/0.1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"DCLUTR/{CurrentAppVersion.TrimStart('v')}");
             using var resp = await http.GetAsync(GitHubReleasesApiUrl);
             if (!resp.IsSuccessStatusCode)
             {
@@ -631,7 +733,7 @@ public sealed partial class MainWindow : Window
         {
             Title = $"DCLUTR {targetVer} Available",
             Content = canDirectInstall
-                ? $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\nInstaller: {_pendingInstallerName}\n\nClicking 'Download & Run Installer' downloads the installer from yeekcay/DCLTR, verifies its SHA-256 checksum against SHA256SUMS.txt, and launches the upgrade wizard."
+                ? $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\nInstaller: {_pendingInstallerName}\n\nClicking 'Download & Run Installer' downloads the installer from yeekcay/DCLUTR, verifies its SHA-256 checksum against SHA256SUMS.txt, and launches the upgrade wizard."
                 : $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\n\nDCLUTR never silently downloads or executes updates in the background. You can review the changelog and SHA-256 checksums on GitHub.",
             PrimaryButtonText = canDirectInstall ? "Download & Run Installer" : "Open GitHub Releases",
             SecondaryButtonText = canDirectInstall ? "Open GitHub Releases" : string.Empty,
@@ -758,14 +860,25 @@ public sealed partial class MainWindow : Window
         FolderListHeaderText.Text = $"FUZZY SEARCH RESULTS ({hits.Count} matches for \"{q}\")";
     }
 
+    private void OnCancelScanClicked(object sender, RoutedEventArgs e)
+    {
+        _scanGeneration++;
+        ScanProgressBar.Visibility = Visibility.Collapsed;
+        CancelScanBtn.Visibility = Visibility.Collapsed;
+        SetTabSpinner(NavAnalyzerSpinner, false);
+        ScanStatsText.Text = "Scan cancelled";
+        ShowToast("Scan Cancelled", "Discarded the in-progress Space Analyzer scan.", InfoBarSeverity.Informational);
+    }
+
     private async Task RunScanAsync(string target)
     {
         if (_core is null || string.IsNullOrEmpty(target)) return;
 
+        int myGen = ++_scanGeneration;
         _activeScanTarget = target;
         HighlightActiveDrivePill();
-        CurrentPathText.Text = target;
         ScanProgressBar.Visibility = Visibility.Visible;
+        CancelScanBtn.Visibility = Visibility.Visible;
         SetTabSpinner(NavAnalyzerSpinner, true);
         ScanStatsText.Text = $"Scanning {target} via Rust engine...";
 
@@ -775,7 +888,13 @@ public sealed partial class MainWindow : Window
             return (ok, summary);
         });
 
+        if (myGen != _scanGeneration)
+        {
+            return;
+        }
+
         ScanProgressBar.Visibility = Visibility.Collapsed;
+        CancelScanBtn.Visibility = Visibility.Collapsed;
         SetTabSpinner(NavAnalyzerSpinner, false);
         if (!result.ok)
         {
@@ -786,13 +905,15 @@ public sealed partial class MainWindow : Window
 
         _hasCompletedScan = true;
         RescanLabel.Text = "Re-scan";
-        _navHistory.Clear();
         _deletedNodeIds.Clear();
         _currentNodeId = 0;
         _visualRootNodeId = 0;
         _selectedBreakdownNodeId = null;
         _rootAllocatedBytes = result.summary.AllocatedBytes;
         _currentFolderAllocatedBytes = result.summary.AllocatedBytes;
+        _breadcrumbTrail.Clear();
+        string rootLabel = string.IsNullOrWhiteSpace(target.TrimEnd('\\')) ? target : target.TrimEnd('\\');
+        _breadcrumbTrail.Add((0, rootLabel, _rootAllocatedBytes));
         BackFolderBtn.IsEnabled = false;
         AnalyzerSearchBox.Text = string.Empty;
         string engineLabel = result.summary.EngineMode == 1 ? "Direct NTFS $MFT" : "Win32 Parallel";
@@ -805,11 +926,105 @@ public sealed partial class MainWindow : Window
             InfoBarSeverity.Success);
     }
 
+    private void OnVizStrataClicked(object sender, RoutedEventArgs e) => SetAnalyzerVizMode("strata");
+    private void OnVizSunburstClicked(object sender, RoutedEventArgs e) => SetAnalyzerVizMode("sunburst");
+
+    private void SetAnalyzerVizMode(string mode)
+    {
+        _activeVizMode = mode;
+        var activeBg = (Brush)Application.Current.Resources["DclutrSurfacePrimary"];
+        var transparent = new SolidColorBrush(Colors.Transparent);
+
+        VizStrataBtn.Background = mode == "strata" ? activeBg : transparent;
+        VizStrataBtn.FontWeight = mode == "strata" ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        VizSunburstBtn.Background = mode == "sunburst" ? activeBg : transparent;
+        VizSunburstBtn.FontWeight = mode == "sunburst" ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+
+        VizStrataCard.Visibility = mode == "strata" ? Visibility.Visible : Visibility.Collapsed;
+        VisualBreakdownSection.Visibility = mode == "strata" ? Visibility.Visible : Visibility.Collapsed;
+        VizSunburstCard.Visibility = mode == "sunburst" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (mode == "sunburst")
+        {
+            RenderSunburstChart(_currentVisualChildren);
+        }
+    }
+
+    private void RenderBreadcrumbs()
+    {
+        BreadcrumbPanel.Children.Clear();
+        var mutedBrush = (Brush)Application.Current.Resources["DclutrTextMuted"];
+        var secondaryBrush = (Brush)Application.Current.Resources["DclutrTextSecondary"];
+        var primaryBrush = (Brush)Application.Current.Resources["DclutrTextPrimary"];
+        var transparent = new SolidColorBrush(Colors.Transparent);
+
+        if (_breadcrumbTrail.Count == 0)
+        {
+            BreadcrumbPanel.Children.Add(new TextBlock
+            {
+                Text = "Select a drive above or click Browse...",
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = mutedBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            return;
+        }
+
+        for (int i = 0; i < _breadcrumbTrail.Count; i++)
+        {
+            if (i > 0)
+            {
+                BreadcrumbPanel.Children.Add(new TextBlock
+                {
+                    Text = "/",
+                    FontSize = 12,
+                    Foreground = mutedBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(1, 0, 1, 0)
+                });
+            }
+
+            int idx = i;
+            var crumb = _breadcrumbTrail[i];
+            bool isLast = i == _breadcrumbTrail.Count - 1;
+            var btn = new Button
+            {
+                Content = new TextBlock
+                {
+                    Text = crumb.Label,
+                    FontSize = 13,
+                    FontWeight = isLast ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal,
+                    Foreground = isLast ? primaryBrush : secondaryBrush
+                },
+                Background = transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(6, 2, 6, 2),
+                CornerRadius = new CornerRadius(6),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            if (!isLast)
+            {
+                ToolTipService.SetToolTip(btn, $"Jump back to {crumb.Label}");
+                btn.Click += (_, _) =>
+                {
+                    _breadcrumbTrail.RemoveRange(idx + 1, _breadcrumbTrail.Count - idx - 1);
+                    _currentNodeId = crumb.NodeId;
+                    _currentFolderAllocatedBytes = crumb.AllocatedBytes;
+                    BackFolderBtn.IsEnabled = _breadcrumbTrail.Count > 1;
+                    AnalyzerSearchBox.Text = string.Empty;
+                    RenderCurrentFolder(updateVisuals: true);
+                };
+            }
+            BreadcrumbPanel.Children.Add(btn);
+        }
+    }
+
     private void RenderCurrentFolder(bool updateVisuals = true)
     {
         if (_core is null) return;
-        string path = _core.GetFullPath(_currentNodeId);
-        CurrentPathText.Text = string.IsNullOrEmpty(path) ? _activeScanTarget : path;
+        RenderBreadcrumbs();
         FolderListHeaderText.Text = "FOLDERS & ITEMS (Sorted Largest First)";
         var children = _core.GetChildren(_currentNodeId, _currentFolderAllocatedBytes, 150)
             .Where(c => !_deletedNodeIds.Contains(c.NodeId))
@@ -820,9 +1035,15 @@ public sealed partial class MainWindow : Window
         {
             _visualRootNodeId = _currentNodeId;
             _selectedBreakdownNodeId = null;
+            _currentVisualChildren = children;
             StrataSummaryText.Text = $"{DclutrCoreService.FormatBytes(_currentFolderAllocatedBytes)} • {children.Count} visible items";
+            StrataHoverText.Text = "Hover a segment to inspect";
             RenderStrataRibbon(children);
             RenderVisualBreakdownCards(children);
+            if (_activeVizMode == "sunburst")
+            {
+                RenderSunburstChart(children);
+            }
         }
     }
 
@@ -847,6 +1068,16 @@ public sealed partial class MainWindow : Window
                 Background = new SolidColorBrush(StrataColors[i % StrataColors.Length])
             };
             ToolTipService.SetToolTip(seg, $"{item.Name} — {item.SizeDisplay} ({item.ShareDisplay})");
+            seg.PointerEntered += (_, _) =>
+            {
+                seg.Opacity = 0.85;
+                StrataHoverText.Text = $"{item.Name} • {item.SizeDisplay} ({item.ShareDisplay})";
+            };
+            seg.PointerExited += (_, _) =>
+            {
+                seg.Opacity = 1.0;
+                StrataHoverText.Text = "Hover a segment to inspect";
+            };
             seg.Tapped += (_, _) =>
             {
                 if (item.IsDir)
@@ -860,6 +1091,191 @@ public sealed partial class MainWindow : Window
             };
             Grid.SetColumn(seg, i);
             StrataRibbonGrid.Children.Add(seg);
+        }
+    }
+
+    private void RenderSunburstChart(List<ChildItemModel> items)
+    {
+        SunburstCanvas.Children.Clear();
+        SunburstLegendPanel.Children.Clear();
+
+        string defaultCenterLabel = _breadcrumbTrail.Count > 0 ? _breadcrumbTrail[^1].Label : "Drive";
+        string defaultCenterSize = DclutrCoreService.FormatBytes(_currentFolderAllocatedBytes);
+        SunburstCenterSizeText.Text = defaultCenterSize;
+        SunburstCenterLabelText.Text = defaultCenterLabel;
+        SunburstHoverText.Text = "Hover or click a ring slice • Double-click to open";
+
+        var slices = new List<(ChildItemModel? Item, string Label, ulong Bytes, double Share, Color Color)>();
+        var top = items.Where(i => i.AllocatedBytes > 0).Take(8).ToList();
+        ulong accounted = 0;
+        for (int i = 0; i < top.Count; i++)
+        {
+            accounted += top[i].AllocatedBytes;
+            slices.Add((top[i], top[i].Name, top[i].AllocatedBytes, top[i].SharePercent, StrataColors[i % StrataColors.Length]));
+        }
+
+        ulong totalRef = Math.Max(_currentFolderAllocatedBytes, accounted);
+        if (totalRef > accounted && top.Count > 0)
+        {
+            ulong otherBytes = totalRef - accounted;
+            double otherShare = totalRef > 0 ? (double)otherBytes / totalRef * 100.0 : 0.0;
+            if (otherShare >= 0.3)
+            {
+                slices.Add((null, "Other items", otherBytes, otherShare, Color.FromArgb(255, 110, 122, 140)));
+            }
+        }
+
+        if (slices.Count == 0 || totalRef == 0)
+        {
+            var emptyRing = new Ellipse
+            {
+                Width = 192,
+                Height = 192,
+                Stroke = (Brush)Application.Current.Resources["DclutrBorderSubtle"],
+                StrokeThickness = 36
+            };
+            Canvas.SetLeft(emptyRing, 14);
+            Canvas.SetTop(emptyRing, 14);
+            SunburstCanvas.Children.Add(emptyRing);
+            return;
+        }
+
+        const double cx = 110.0;
+        const double cy = 110.0;
+        const double outerR = 96.0;
+        const double innerR = 58.0;
+        double sumBytes = slices.Sum(s => (double)s.Bytes);
+        double currentAngle = -90.0;
+        var subtleBorder = (Brush)Application.Current.Resources["DclutrBorderSubtle"];
+        var surfaceSec = (Brush)Application.Current.Resources["DclutrSurfaceSecondary"];
+        var mutedBrush = (Brush)Application.Current.Resources["DclutrTextMuted"];
+
+        foreach (var slice in slices)
+        {
+            double sweep = sumBytes > 0 ? (slice.Bytes / sumBytes) * 360.0 : 0.0;
+            if (sweep < 0.8) continue;
+            double drawSweep = Math.Min(sweep, 359.5);
+            double startRad = currentAngle * Math.PI / 180.0;
+            double endRad = (currentAngle + drawSweep) * Math.PI / 180.0;
+            bool isLargeArc = drawSweep > 180.0;
+
+            var pOuterStart = new Point(cx + outerR * Math.Cos(startRad), cy + outerR * Math.Sin(startRad));
+            var pOuterEnd = new Point(cx + outerR * Math.Cos(endRad), cy + outerR * Math.Sin(endRad));
+            var pInnerEnd = new Point(cx + innerR * Math.Cos(endRad), cy + innerR * Math.Sin(endRad));
+            var pInnerStart = new Point(cx + innerR * Math.Cos(startRad), cy + innerR * Math.Sin(startRad));
+
+            var figure = new PathFigure { StartPoint = pOuterStart, IsClosed = true, IsFilled = true };
+            figure.Segments.Add(new ArcSegment
+            {
+                Point = pOuterEnd,
+                Size = new Size(outerR, outerR),
+                SweepDirection = SweepDirection.Clockwise,
+                IsLargeArc = isLargeArc
+            });
+            figure.Segments.Add(new LineSegment { Point = pInnerEnd });
+            figure.Segments.Add(new ArcSegment
+            {
+                Point = pInnerStart,
+                Size = new Size(innerR, innerR),
+                SweepDirection = SweepDirection.Counterclockwise,
+                IsLargeArc = isLargeArc
+            });
+
+            var geo = new PathGeometry();
+            geo.Figures.Add(figure);
+
+            var pathShape = new XamlPath
+            {
+                Data = geo,
+                Fill = new SolidColorBrush(slice.Color),
+                Stroke = (Brush)Application.Current.Resources["DclutrSurfacePrimary"],
+                StrokeThickness = 1.5
+            };
+
+            string sizeStr = DclutrCoreService.FormatBytes(slice.Bytes);
+            string shareStr = $"{slice.Share:0.0}%";
+            ToolTipService.SetToolTip(pathShape, $"{slice.Label} — {sizeStr} ({shareStr})");
+
+            var legendRow = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(8, 5, 8, 5),
+                Background = surfaceSec,
+                BorderThickness = new Thickness(1),
+                BorderBrush = subtleBorder
+            };
+            var rowGrid = new Grid { ColumnSpacing = 8 };
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rowGrid.Children.Add(new Ellipse
+            {
+                Width = 10,
+                Height = 10,
+                Fill = new SolidColorBrush(slice.Color),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var nameTb = new TextBlock
+            {
+                Text = slice.Label,
+                FontSize = 12,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(nameTb, 1);
+            rowGrid.Children.Add(nameTb);
+            var valTb = new TextBlock
+            {
+                Text = $"{sizeStr} • {shareStr}",
+                FontSize = 11,
+                Foreground = mutedBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(valTb, 2);
+            rowGrid.Children.Add(valTb);
+            legendRow.Child = rowGrid;
+
+            var capturedSlice = slice;
+            void OnEnter()
+            {
+                pathShape.Opacity = 0.82;
+                legendRow.BorderBrush = new SolidColorBrush(capturedSlice.Color);
+                SunburstCenterSizeText.Text = sizeStr;
+                SunburstCenterLabelText.Text = capturedSlice.Label;
+                SunburstHoverText.Text = $"{capturedSlice.Label} • {sizeStr} ({shareStr})";
+            }
+            void OnExit()
+            {
+                pathShape.Opacity = 1.0;
+                legendRow.BorderBrush = subtleBorder;
+                SunburstCenterSizeText.Text = defaultCenterSize;
+                SunburstCenterLabelText.Text = defaultCenterLabel;
+                SunburstHoverText.Text = "Hover or click a ring slice • Double-click to open";
+            }
+
+            pathShape.PointerEntered += (_, _) => OnEnter();
+            pathShape.PointerExited += (_, _) => OnExit();
+            legendRow.PointerEntered += (_, _) => OnEnter();
+            legendRow.PointerExited += (_, _) => OnExit();
+
+            if (capturedSlice.Item is ChildItemModel realItem)
+            {
+                pathShape.Tapped += (_, _) => FolderListView.SelectedItem = realItem;
+                pathShape.DoubleTapped += (_, _) =>
+                {
+                    if (realItem.IsDir) DrillIntoItem(realItem);
+                };
+                legendRow.Tapped += (_, _) => FolderListView.SelectedItem = realItem;
+                legendRow.DoubleTapped += (_, _) =>
+                {
+                    if (realItem.IsDir) DrillIntoItem(realItem);
+                };
+            }
+
+            SunburstCanvas.Children.Add(pathShape);
+            SunburstLegendPanel.Children.Add(legendRow);
+            currentAngle += sweep;
         }
     }
 
@@ -958,12 +1374,16 @@ public sealed partial class MainWindow : Window
         // in Folders & Items below. Highlight the selected breakdown card.
         if (_currentNodeId == _visualRootNodeId)
         {
-            _navHistory.Push(_visualRootNodeId);
+            _breadcrumbTrail.Add((item.NodeId, item.Name, item.AllocatedBytes));
+        }
+        else if (_breadcrumbTrail.Count > 0)
+        {
+            _breadcrumbTrail[^1] = (item.NodeId, item.Name, item.AllocatedBytes);
         }
         _selectedBreakdownNodeId = item.NodeId;
         _currentNodeId = item.NodeId;
         _currentFolderAllocatedBytes = item.AllocatedBytes;
-        BackFolderBtn.IsEnabled = _navHistory.Count > 0;
+        BackFolderBtn.IsEnabled = _breadcrumbTrail.Count > 1;
         AnalyzerSearchBox.Text = string.Empty;
 
         var defaultBorder = (Brush)Application.Current.Resources["DclutrBorderSubtle"];
@@ -983,12 +1403,26 @@ public sealed partial class MainWindow : Window
     private void DrillIntoItem(ChildItemModel item)
     {
         if (!item.IsDir) return;
-        _navHistory.Push(_currentNodeId);
+        _breadcrumbTrail.Add((item.NodeId, item.Name, item.AllocatedBytes));
         _currentNodeId = item.NodeId;
         _currentFolderAllocatedBytes = item.AllocatedBytes;
-        BackFolderBtn.IsEnabled = true;
+        BackFolderBtn.IsEnabled = _breadcrumbTrail.Count > 1;
         AnalyzerSearchBox.Text = string.Empty;
         RenderCurrentFolder(updateVisuals: true);
+    }
+
+    private static string GetFriendlyLastModified(string fullPath, bool isDir)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(fullPath)) return "—";
+            DateTime dt = isDir ? Directory.GetLastWriteTime(fullPath) : File.GetLastWriteTime(fullPath);
+            return dt.Year > 1980 ? dt.ToString("yyyy-MM-dd HH:mm") : "—";
+        }
+        catch
+        {
+            return "—";
+        }
     }
 
     private void OnFolderItemSelected(object sender, SelectionChangedEventArgs e)
@@ -999,11 +1433,44 @@ public sealed partial class MainWindow : Window
 
         string fullPath = _core.GetFullPath(_selectedChild.NodeId);
         InspectorNameText.Text = _selectedChild.Name;
-        InspectorSizeText.Text = $"{_selectedChild.SizeDisplay} ({_selectedChild.ShareDisplay})";
-        InspectorPathText.Text = fullPath;
-        InspectorTypeText.Text = _selectedChild.IsDir
-            ? $"Folder ({_selectedChild.DescendantFiles:N0} files)"
+        InspectorGlyph.Glyph = _selectedChild.KindGlyph;
+
+        if (_selectedChild.IsProtected)
+        {
+            InspectorIconBorder.Background = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "caution_soft");
+            InspectorGlyph.Foreground = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "caution");
+            InspectorSafetyBadge.Background = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "caution_soft");
+            InspectorSafetyBadgeText.Foreground = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "caution");
+            InspectorSafetyBadgeText.Text = "Protected OS";
+        }
+        else if (_selectedChild.IsCloudPlaceholder)
+        {
+            InspectorIconBorder.Background = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "review_soft");
+            InspectorGlyph.Foreground = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "review");
+            InspectorSafetyBadge.Background = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "review_soft");
+            InspectorSafetyBadgeText.Foreground = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "review");
+            InspectorSafetyBadgeText.Text = "Cloud Placeholder";
+        }
+        else
+        {
+            InspectorIconBorder.Background = _selectedChild.IsDir
+                ? (Brush)Application.Current.Resources["DclutrAccentSoft"]
+                : (Brush)Application.Current.Resources["DclutrSurfaceTertiary"];
+            InspectorGlyph.Foreground = _selectedChild.IsDir
+                ? (Brush)Application.Current.Resources["DclutrAccent"]
+                : (Brush)Application.Current.Resources["DclutrTextPrimary"];
+            InspectorSafetyBadge.Background = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "safe_soft");
+            InspectorSafetyBadgeText.Foreground = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, "safe");
+            InspectorSafetyBadgeText.Text = "Safe to Inspect";
+        }
+
+        InspectorSizeValue.Text = $"{_selectedChild.SizeDisplay} ({_selectedChild.ShareDisplay})";
+        InspectorFilesValue.Text = _selectedChild.IsDir ? $"{_selectedChild.DescendantFiles:N0} files" : "1 file";
+        InspectorTypeValue.Text = _selectedChild.IsDir
+            ? "Directory"
             : _core.InspectLabel(fullPath, _selectedChild.IsCloudPlaceholder);
+        InspectorModifiedValue.Text = GetFriendlyLastModified(fullPath, _selectedChild.IsDir);
+        InspectorPathText.Text = fullPath;
 
         InspectorExplorerBtn.IsEnabled = !string.IsNullOrEmpty(fullPath);
         InspectorRecycleBtn.IsEnabled = !_selectedChild.IsProtected;
@@ -1022,9 +1489,12 @@ public sealed partial class MainWindow : Window
 
     private void OnNavigateUp(object sender, RoutedEventArgs e)
     {
-        if (_navHistory.Count == 0 || _core is null) return;
-        _currentNodeId = _navHistory.Pop();
-        BackFolderBtn.IsEnabled = _navHistory.Count > 0;
+        if (_breadcrumbTrail.Count <= 1 || _core is null) return;
+        _breadcrumbTrail.RemoveAt(_breadcrumbTrail.Count - 1);
+        var parent = _breadcrumbTrail[^1];
+        _currentNodeId = parent.NodeId;
+        _currentFolderAllocatedBytes = parent.AllocatedBytes;
+        BackFolderBtn.IsEnabled = _breadcrumbTrail.Count > 1;
         RenderCurrentFolder(updateVisuals: true);
     }
 
@@ -1084,7 +1554,8 @@ public sealed partial class MainWindow : Window
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
         ScanProgressBar.Visibility = Visibility.Visible;
-        bool ok = await Task.Run(() => _core.QuarantinePath(path, "user.manual", "Staged from Space Analyzer", 14, 100UL * 1024 * 1024 * 1024));
+        ulong vaultFree = DclutrCoreService.GetVaultDriveFreeBytes();
+        bool ok = await Task.Run(() => _core.QuarantinePath(path, "user.manual", "Staged from Space Analyzer", 14, vaultFree));
         ScanProgressBar.Visibility = Visibility.Collapsed;
 
         if (ok)
@@ -1136,16 +1607,30 @@ public sealed partial class MainWindow : Window
     private void MarkSpaceAnalyzerNodeRemoved(ChildItemModel removed)
     {
         _deletedNodeIds.Add(removed.NodeId);
+        _currentFolderAllocatedBytes = _currentFolderAllocatedBytes > removed.AllocatedBytes
+            ? _currentFolderAllocatedBytes - removed.AllocatedBytes
+            : 0;
+        _rootAllocatedBytes = _rootAllocatedBytes > removed.AllocatedBytes
+            ? _rootAllocatedBytes - removed.AllocatedBytes
+            : 0;
         _selectedChild = null;
         InspectorNameText.Text = "Select an item";
-        InspectorTypeText.Text = "Item removed";
-        InspectorSizeText.Text = "—";
+        InspectorGlyph.Glyph = "\uE8B7";
+        InspectorIconBorder.Background = (Brush)Application.Current.Resources["DclutrAccentSoft"];
+        InspectorGlyph.Foreground = (Brush)Application.Current.Resources["DclutrAccent"];
+        InspectorSafetyBadge.Background = (Brush)Application.Current.Resources["DclutrSurfaceTertiary"];
+        InspectorSafetyBadgeText.Foreground = (Brush)Application.Current.Resources["DclutrTextSecondary"];
+        InspectorSafetyBadgeText.Text = "Item removed";
+        InspectorSizeValue.Text = "—";
+        InspectorFilesValue.Text = "—";
+        InspectorTypeValue.Text = "—";
+        InspectorModifiedValue.Text = "—";
         InspectorPathText.Text = string.Empty;
         InspectorExplorerBtn.IsEnabled = false;
         InspectorRecycleBtn.IsEnabled = false;
         InspectorQuarantineBtn.IsEnabled = false;
         InspectorPermDeleteBtn.IsEnabled = false;
-        RenderCurrentFolder(updateVisuals: _currentNodeId == _visualRootNodeId);
+        RenderCurrentFolder(updateVisuals: true);
         RefreshDriveHealthCard();
     }
 
@@ -1196,36 +1681,36 @@ public sealed partial class MainWindow : Window
 
     private void OnSelectSafeDeclutter(object sender, RoutedEventArgs e)
     {
-        DeclutterListView.SelectedItems.Clear();
-        if (DeclutterListView.ItemsSource is IEnumerable<CleanupItemModel> items)
+        _selectedDeclutterPaths.Clear();
+        foreach (var item in _declutterItems)
         {
-            foreach (var item in items)
+            if (item.RiskTier == "Safe")
             {
-                if (item.RiskTier == "Safe")
-                {
-                    DeclutterListView.SelectedItems.Add(item);
-                }
+                _selectedDeclutterPaths.Add(item.Path);
             }
         }
+        RenderDeclutterGroups();
         UpdateDeclutterSelectionSummary();
     }
 
     private void OnDeselectAllDeclutter(object sender, RoutedEventArgs e)
     {
-        DeclutterListView.SelectedItems.Clear();
+        _selectedDeclutterPaths.Clear();
+        RenderDeclutterGroups();
         UpdateDeclutterSelectionSummary();
     }
 
-    private void OnDeclutterSelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        UpdateDeclutterSelectionSummary();
-
     private void UpdateDeclutterSelectionSummary()
     {
-        int count = DeclutterListView.SelectedItems.Count;
+        int count = 0;
         ulong total = 0;
-        foreach (var obj in DeclutterListView.SelectedItems)
+        foreach (var m in _declutterItems)
         {
-            if (obj is CleanupItemModel m) total += m.Bytes;
+            if (_selectedDeclutterPaths.Contains(m.Path))
+            {
+                count++;
+                total += m.Bytes;
+            }
         }
         DeclutterSelectedText.Text = $"Selected: {count} item{(count == 1 ? "" : "s")} ({DclutrCoreService.FormatBytes(total)})";
         DeclutterRecycleBtn.IsEnabled = count > 0;
@@ -1244,8 +1729,9 @@ public sealed partial class MainWindow : Window
 
     private async Task CleanSelectedDeclutterAsync(string mode)
     {
-        if (_core is null || DeclutterListView.SelectedItems.Count == 0) return;
-        var selected = DeclutterListView.SelectedItems.OfType<CleanupItemModel>().ToList();
+        if (_core is null || _selectedDeclutterPaths.Count == 0) return;
+        var selected = _declutterItems.Where(i => _selectedDeclutterPaths.Contains(i.Path)).ToList();
+        if (selected.Count == 0) return;
         ulong totalBytes = 0;
         foreach (var s in selected) totalBytes += s.Bytes;
 
@@ -1370,6 +1856,7 @@ public sealed partial class MainWindow : Window
         {
             if (_core is null) return 0;
             int okCount = 0;
+            ulong vaultFree = DclutrCoreService.GetVaultDriveFreeBytes();
             foreach (var item in selected)
             {
                 bool ok = item.Path == recycleBinVirtualPath
@@ -1377,7 +1864,7 @@ public sealed partial class MainWindow : Window
                     : mode switch
                     {
                         "delete" => _core.PermanentDeletePath(item.Path),
-                        "quarantine" => _core.QuarantinePath(item.Path, "smart.declutter", item.Summary, 14, 100UL * 1024 * 1024 * 1024),
+                        "quarantine" => _core.QuarantinePath(item.Path, "smart.declutter", item.Summary, 14, vaultFree),
                         _ => _core.RecyclePath(item.Path)
                     };
                 if (ok) okCount++;
@@ -1389,32 +1876,325 @@ public sealed partial class MainWindow : Window
     private void LoadCleanupCandidates()
     {
         if (_core is null) return;
-        var items = _core.LoadCleanupCandidates();
-        DeclutterListView.ItemsSource = items;
+        _declutterItems = _core.LoadCleanupCandidates(_activeThemeKey);
+        var validPaths = new HashSet<string>(_declutterItems.Select(i => i.Path), StringComparer.OrdinalIgnoreCase);
+        _selectedDeclutterPaths.IntersectWith(validPaths);
+
         ulong total = 0;
-        foreach (var item in items) total += item.Bytes;
+        foreach (var item in _declutterItems) total += item.Bytes;
         NavDeclutterBadge.Text = DclutrCoreService.FormatBytes(total);
-        DeclutterHeroText.Text = items.Count > 0
-            ? $"{DclutrCoreService.FormatBytes(total)} ready to reclaim safely ({items.Count} items)"
+        DeclutterHeroText.Text = _declutterItems.Count > 0
+            ? $"{DclutrCoreService.FormatBytes(total)} ready to reclaim safely ({_declutterItems.Count} items)"
             : "Your PC looks clean — no major clutter found";
+
+        RenderDeclutterGroups();
         UpdateDeclutterSelectionSummary();
     }
 
-    private void LoadInstalledApps()
+    private void RenderDeclutterGroups()
+    {
+        DeclutterGroupsPanel.Children.Clear();
+        var surfaceBg = (Brush)Application.Current.Resources["DclutrSurfacePrimary"];
+        var surfaceSec = (Brush)Application.Current.Resources["DclutrSurfaceSecondary"];
+        var surfaceTert = (Brush)Application.Current.Resources["DclutrSurfaceTertiary"];
+        var borderBrush = (Brush)Application.Current.Resources["DclutrBorderSubtle"];
+        var textSecondary = (Brush)Application.Current.Resources["DclutrTextSecondary"];
+        var textMuted = (Brush)Application.Current.Resources["DclutrTextMuted"];
+
+        if (_declutterItems.Count == 0)
+        {
+            DeclutterGroupsPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(24),
+                Background = surfaceBg,
+                BorderThickness = new Thickness(1),
+                BorderBrush = borderBrush,
+                Child = new TextBlock
+                {
+                    Text = "No clutter candidates detected for the current scan scope. Click Scan Now anytime to re-check.",
+                    FontSize = 13,
+                    Foreground = textMuted,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                }
+            });
+            return;
+        }
+
+        var groups = _declutterItems
+            .GroupBy(i => i.CategoryKey)
+            .OrderBy(g => CleanupItemModel.GetCategoryMeta(g.Key).SortOrder)
+            .ToList();
+
+        foreach (var grp in groups)
+        {
+            string catKey = grp.Key;
+            var meta = CleanupItemModel.GetCategoryMeta(catKey);
+            var items = grp.OrderByDescending(i => i.Bytes).ToList();
+            ulong groupBytes = 0;
+            int selectedCount = 0;
+            bool allSafe = true;
+            foreach (var it in items)
+            {
+                groupBytes += it.Bytes;
+                if (_selectedDeclutterPaths.Contains(it.Path)) selectedCount++;
+                if (it.RiskTier != "Safe") allSafe = false;
+            }
+            bool isExpanded = _expandedDeclutterCategories.Contains(catKey);
+
+            var cardStack = new StackPanel { Spacing = 0 };
+
+            // Header Row
+            var headerGrid = new Grid { ColumnSpacing = 12, Padding = new Thickness(16, 14, 16, 14) };
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            bool? groupCheckState = selectedCount == 0 ? false : (selectedCount == items.Count ? true : null);
+            var catCheck = new CheckBox
+            {
+                IsThreeState = false,
+                IsChecked = groupCheckState,
+                MinWidth = 0,
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            catCheck.Click += (_, _) =>
+            {
+                bool selectAll = selectedCount < items.Count;
+                foreach (var it in items)
+                {
+                    if (selectAll) _selectedDeclutterPaths.Add(it.Path);
+                    else _selectedDeclutterPaths.Remove(it.Path);
+                }
+                RenderDeclutterGroups();
+                UpdateDeclutterSelectionSummary();
+            };
+            Grid.SetColumn(catCheck, 0);
+            headerGrid.Children.Add(catCheck);
+
+            var infoStack = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = meta.Title,
+                FontSize = 15,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            titleRow.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 2, 8, 2),
+                Background = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, allSafe ? "safe_soft" : "review_soft"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = allSafe ? "100% Safe" : "Review First",
+                    FontSize = 11,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = DclutrCoreService.ResolveSemanticBrush(_activeThemeKey, allSafe ? "safe" : "review")
+                }
+            });
+            titleRow.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(7, 2, 7, 2),
+                Background = surfaceTert,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = $"{items.Count} item{(items.Count == 1 ? "" : "s")}",
+                    FontSize = 11,
+                    Foreground = textSecondary
+                }
+            });
+            infoStack.Children.Add(titleRow);
+            infoStack.Children.Add(new TextBlock
+            {
+                Text = meta.Description,
+                FontSize = 12,
+                Foreground = textSecondary,
+                TextWrapping = TextWrapping.Wrap
+            });
+            infoStack.Tapped += (_, _) =>
+            {
+                if (!_expandedDeclutterCategories.Remove(catKey)) _expandedDeclutterCategories.Add(catKey);
+                RenderDeclutterGroups();
+            };
+            Grid.SetColumn(infoStack, 1);
+            headerGrid.Children.Add(infoStack);
+
+            var sizeTb = new TextBlock
+            {
+                Text = DclutrCoreService.FormatBytes(groupBytes),
+                FontSize = 16,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(sizeTb, 2);
+            headerGrid.Children.Add(sizeTb);
+
+            var chevronBtn = new Button
+            {
+                Content = isExpanded ? "▾" : "▸",
+                FontSize = 14,
+                Width = 32,
+                Height = 32,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            ToolTipService.SetToolTip(chevronBtn, isExpanded ? "Collapse category" : "Expand category items");
+            chevronBtn.Click += (_, _) =>
+            {
+                if (!_expandedDeclutterCategories.Remove(catKey)) _expandedDeclutterCategories.Add(catKey);
+                RenderDeclutterGroups();
+            };
+            Grid.SetColumn(chevronBtn, 3);
+            headerGrid.Children.Add(chevronBtn);
+
+            cardStack.Children.Add(headerGrid);
+
+            // Expanded items body
+            if (isExpanded)
+            {
+                var bodyStack = new StackPanel { Spacing = 0 };
+                foreach (var it in items)
+                {
+                    var itemBorder = new Border
+                    {
+                        Padding = new Thickness(44, 10, 16, 10),
+                        Background = surfaceSec,
+                        BorderThickness = new Thickness(0, 1, 0, 0),
+                        BorderBrush = borderBrush
+                    };
+                    var itemGrid = new Grid { ColumnSpacing = 12 };
+                    itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var itemCheck = new CheckBox
+                    {
+                        IsChecked = _selectedDeclutterPaths.Contains(it.Path),
+                        MinWidth = 0,
+                        Padding = new Thickness(0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    var capturedItem = it;
+                    itemCheck.Click += (_, _) =>
+                    {
+                        if (itemCheck.IsChecked == true) _selectedDeclutterPaths.Add(capturedItem.Path);
+                        else _selectedDeclutterPaths.Remove(capturedItem.Path);
+                        RenderDeclutterGroups();
+                        UpdateDeclutterSelectionSummary();
+                    };
+                    Grid.SetColumn(itemCheck, 0);
+                    itemGrid.Children.Add(itemCheck);
+
+                    var itemDetails = new StackPanel { Spacing = 3 };
+                    var itemTitleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                    itemTitleRow.Children.Add(new TextBlock
+                    {
+                        Text = it.FriendlyTitle,
+                        FontSize = 13,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                    });
+                    itemTitleRow.Children.Add(new Border
+                    {
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(6, 1, 6, 1),
+                        Background = it.BadgeBackground,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock
+                        {
+                            Text = it.BadgeText,
+                            FontSize = 10,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            Foreground = it.BadgeForeground
+                        }
+                    });
+                    itemDetails.Children.Add(itemTitleRow);
+                    itemDetails.Children.Add(new TextBlock
+                    {
+                        Text = it.ProvenanceLine,
+                        FontSize = 12,
+                        Foreground = textSecondary,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    itemDetails.Children.Add(new TextBlock
+                    {
+                        Text = it.Path,
+                        FontSize = 11,
+                        FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                        Foreground = textMuted,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                    Grid.SetColumn(itemDetails, 1);
+                    itemGrid.Children.Add(itemDetails);
+
+                    var itemSizeTb = new TextBlock
+                    {
+                        Text = it.SizeDisplay,
+                        FontSize = 13,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(itemSizeTb, 2);
+                    itemGrid.Children.Add(itemSizeTb);
+
+                    itemBorder.Child = itemGrid;
+                    bodyStack.Children.Add(itemBorder);
+                }
+                cardStack.Children.Add(bodyStack);
+            }
+
+            DeclutterGroupsPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                Background = surfaceBg,
+                BorderThickness = new Thickness(1),
+                BorderBrush = borderBrush,
+                Child = cardStack
+            });
+        }
+    }
+
+    private async Task LoadInstalledAppsAsync()
     {
         if (_core is null) return;
-        _allApps = _core.LoadInstalledApps();
+        var rawApps = await Task.Run(() => _core.LoadInstalledAppsRaw());
+        _allApps = rawApps
+            .Select(raw => new AppItemModel(
+                raw.Name,
+                raw.Publisher,
+                raw.SizeBytes,
+                raw.Protected,
+                raw.InstallLocation,
+                raw.UninstallCommand,
+                raw.DisplayIcon,
+                AppIconExtractor.CreateBitmapFromPixels(raw.IconPixels),
+                raw.LeftoverPath,
+                raw.LeftoverBytes,
+                raw.LastUsedDays,
+                raw.IsPortable))
+            .ToList();
         NavAppsBadge.Text = _allApps.Count.ToString();
         UpdateAppFilterPills();
         ApplyAppFilter();
     }
 
-    private void OnRefreshApps(object sender, RoutedEventArgs e) => LoadInstalledApps();
+    private async void OnRefreshApps(object sender, RoutedEventArgs e) => await LoadInstalledAppsAsync();
     private void OnAppSearchChanged(object sender, TextChangedEventArgs e) => ApplyAppFilter();
     private void OnAppSortChanged(object sender, SelectionChangedEventArgs e) => ApplyAppFilter();
 
     private void OnAppFilterAll(object sender, RoutedEventArgs e) { _appFilterMode = "all"; UpdateAppFilterPills(); ApplyAppFilter(); }
     private void OnAppFilterLarge(object sender, RoutedEventArgs e) { _appFilterMode = "large"; UpdateAppFilterPills(); ApplyAppFilter(); }
+    private void OnAppFilterRarely(object sender, RoutedEventArgs e) { _appFilterMode = "rarely"; UpdateAppFilterPills(); ApplyAppFilter(); }
+    private void OnAppFilterPortable(object sender, RoutedEventArgs e) { _appFilterMode = "portable"; UpdateAppFilterPills(); ApplyAppFilter(); }
     private void OnAppFilterProtected(object sender, RoutedEventArgs e) { _appFilterMode = "protected"; UpdateAppFilterPills(); ApplyAppFilter(); }
 
     private void UpdateAppFilterPills()
@@ -1433,6 +2213,8 @@ public sealed partial class MainWindow : Window
 
         StylePill(AppFilterAllBtn, _appFilterMode == "all");
         StylePill(AppFilterLargeBtn, _appFilterMode == "large");
+        StylePill(AppFilterRarelyBtn, _appFilterMode == "rarely");
+        StylePill(AppFilterPortableBtn, _appFilterMode == "portable");
         StylePill(AppFilterProtectedBtn, _appFilterMode == "protected");
     }
 
@@ -1452,15 +2234,25 @@ public sealed partial class MainWindow : Window
         {
             filtered = filtered.Where(a => a.SizeBytes >= 100UL * 1024 * 1024);
         }
+        else if (_appFilterMode == "rarely")
+        {
+            filtered = filtered.Where(a => a.LastUsedDays >= 90);
+        }
+        else if (_appFilterMode == "portable")
+        {
+            filtered = filtered.Where(a => a.IsPortable);
+        }
         else if (_appFilterMode == "protected")
         {
             filtered = filtered.Where(a => a.Protected);
         }
 
-        bool sortByName = AppSortCombo?.SelectedIndex == 1;
-        filtered = sortByName
-            ? filtered.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
-            : filtered.OrderByDescending(a => a.SizeBytes).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase);
+        filtered = (AppSortCombo?.SelectedIndex ?? 0) switch
+        {
+            1 => filtered.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase),
+            2 => filtered.OrderByDescending(a => a.LeftoverBytes).ThenByDescending(a => a.SizeBytes),
+            _ => filtered.OrderByDescending(a => a.SizeBytes).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+        };
 
         AppsListView.ItemsSource = filtered.ToList();
     }
@@ -1488,18 +2280,21 @@ public sealed partial class MainWindow : Window
             AppDetailAvatarBorder.Visibility = Visibility.Visible;
         }
         AppDetailName.Text = _selectedApp.Name;
-        AppDetailPublisher.Text = $"{_selectedApp.Publisher} • {_selectedApp.BadgeText}";
-        AppDetailTotalSize.Text = _selectedApp.SizeDisplay;
+        AppDetailPublisher.Text = $"{_selectedApp.Publisher} • {_selectedApp.BadgeText} • Last used {_selectedApp.LastUsedDisplay}";
+        ulong combinedBytes = _selectedApp.SizeBytes + _selectedApp.LeftoverBytes;
+        string combinedDisplay = combinedBytes > 0 ? DclutrCoreService.FormatBytes(combinedBytes) : "Size N/A";
+        AppDetailTotalSize.Text = combinedDisplay;
         AppDetailLocation.Text = string.IsNullOrEmpty(_selectedApp.InstallLocation)
             ? "Install location not reported in registry"
             : _selectedApp.InstallLocation;
 
-        _selectedAppDataLeftover = FindMatchingAppDataFolder(_selectedApp.Name);
-        AppDetailAppData.Text = string.IsNullOrEmpty(_selectedAppDataLeftover)
-            ? "No matching user AppData folder detected"
-            : _selectedAppDataLeftover;
-        FootprintAppDataCheck.IsEnabled = !string.IsNullOrEmpty(_selectedAppDataLeftover);
-        FootprintAppDataCheck.IsChecked = !string.IsNullOrEmpty(_selectedAppDataLeftover);
+        _selectedAppDataLeftover = _selectedApp.LeftoverPath;
+        bool hasLeftover = !string.IsNullOrEmpty(_selectedAppDataLeftover);
+        AppDetailAppData.Text = hasLeftover
+            ? $"{_selectedAppDataLeftover} ({DclutrCoreService.FormatBytes(_selectedApp.LeftoverBytes)})"
+            : "No matching user AppData folder detected";
+        FootprintAppDataCheck.IsEnabled = hasLeftover;
+        FootprintAppDataCheck.IsChecked = hasLeftover;
 
         AppDetailReason.Text = _selectedApp.Protected
             ? "Protected Windows system component — uninstalling is disabled to keep your OS safe."
@@ -1510,23 +2305,7 @@ public sealed partial class MainWindow : Window
         CleanUninstallBtn.IsEnabled = !_selectedApp.Protected;
         CleanUninstallBtn.Content = _selectedApp.Protected
             ? "Protected OS Component"
-            : $"Clean Uninstall ({_selectedApp.SizeDisplay})";
-    }
-
-    private static string FindMatchingAppDataFolder(string appName)
-    {
-        string clean = appName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
-        if (clean.Length < 3) return string.Empty;
-        foreach (var root in new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
-        })
-        {
-            string candidate = Path.Combine(root, clean);
-            if (Directory.Exists(candidate)) return candidate;
-        }
-        return string.Empty;
+            : $"Clean Uninstall ({combinedDisplay})";
     }
 
     private async void OnCleanUninstallClicked(object sender, RoutedEventArgs e)
@@ -1551,9 +2330,10 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            if (!string.IsNullOrWhiteSpace(_selectedApp.UninstallCommand))
+            if (!string.IsNullOrWhiteSpace(_selectedApp.UninstallCommand)
+                && LaunchUninstallCommandSafely(_selectedApp.UninstallCommand))
             {
-                Process.Start(new ProcessStartInfo("cmd.exe", $"/c {_selectedApp.UninstallCommand}") { UseShellExecute = true });
+                // Launched directly without cmd.exe /c
             }
             else
             {
@@ -1562,7 +2342,8 @@ public sealed partial class MainWindow : Window
 
             if (sweepAppData)
             {
-                _core.QuarantinePath(_selectedAppDataLeftover, "uninstaller.leftover", $"AppData leftover for {_selectedApp.Name}", 14, 100UL * 1024 * 1024 * 1024);
+                ulong vaultFree = DclutrCoreService.GetVaultDriveFreeBytes();
+                _core.QuarantinePath(_selectedAppDataLeftover, "uninstaller.leftover", $"AppData leftover for {_selectedApp.Name}", 14, vaultFree);
                 LoadQuarantineVault();
             }
 
@@ -1571,6 +2352,65 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             ShowToast("Uninstall Launch Failed", ex.Message, InfoBarSeverity.Warning);
+        }
+    }
+
+    private static bool LaunchUninstallCommandSafely(string rawCommand)
+    {
+        string trimmed = rawCommand.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return false;
+
+        string exe;
+        string args = string.Empty;
+
+        if (trimmed.StartsWith('"'))
+        {
+            int close = trimmed.IndexOf('"', 1);
+            if (close <= 1) return false;
+            exe = trimmed[1..close];
+            args = trimmed[(close + 1)..].Trim();
+        }
+        else
+        {
+            int exeIdx = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (exeIdx > 0)
+            {
+                int end = exeIdx + 4;
+                exe = trimmed[..end].Trim();
+                args = trimmed[end..].Trim();
+            }
+            else
+            {
+                int space = trimmed.IndexOf(' ');
+                if (space > 0)
+                {
+                    exe = trimmed[..space].Trim();
+                    args = trimmed[(space + 1)..].Trim();
+                }
+                else
+                {
+                    exe = trimmed;
+                }
+            }
+        }
+
+        exe = Environment.ExpandEnvironmentVariables(exe);
+        if (string.IsNullOrWhiteSpace(exe)) return false;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = exe,
+                Arguments = args,
+                UseShellExecute = false
+            };
+            Process.Start(psi);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -1591,10 +2431,22 @@ public sealed partial class MainWindow : Window
         await RunDuplicateScanAsync(DupTargetBox.Text.Trim());
     }
 
+    private void OnCancelDupScanClicked(object sender, RoutedEventArgs e)
+    {
+        _dupScanGeneration++;
+        DupProgressBar.Visibility = Visibility.Collapsed;
+        CancelDupScanBtn.Visibility = Visibility.Collapsed;
+        SetTabSpinner(NavDuplicatesSpinner, false);
+        DuplicatesResultText.Text = "Duplicate scan cancelled.";
+        ShowToast("Duplicate Scan Cancelled", "Discarded the in-progress duplicate scan.", InfoBarSeverity.Informational);
+    }
+
     private async Task RunDuplicateScanAsync(string target)
     {
         if (_core is null || string.IsNullOrEmpty(target)) return;
+        int myGen = ++_dupScanGeneration;
         DupProgressBar.Visibility = Visibility.Visible;
+        CancelDupScanBtn.Visibility = Visibility.Visible;
         SetTabSpinner(NavDuplicatesSpinner, true);
         bool isDriveRoot = target.Length <= 3 && target.EndsWith(":\\", StringComparison.Ordinal);
         ulong minFileBytes = isDriveRoot ? 1024UL * 1024UL : 64UL * 1024UL;
@@ -1614,7 +2466,13 @@ public sealed partial class MainWindow : Window
             return (ok: true, list);
         });
 
+        if (myGen != _dupScanGeneration)
+        {
+            return;
+        }
+
         DupProgressBar.Visibility = Visibility.Collapsed;
+        CancelDupScanBtn.Visibility = Visibility.Collapsed;
         SetTabSpinner(NavDuplicatesSpinner, false);
         if (!groups.ok)
         {
@@ -1743,12 +2601,13 @@ public sealed partial class MainWindow : Window
 
         int succeeded = 0;
         var removedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ulong vaultFree = DclutrCoreService.GetVaultDriveFreeBytes();
         foreach (var g in selected)
         {
             bool ok = action switch
             {
                 "delete" => _core.PermanentDeletePath(g.DuplicatePath),
-                "quarantine" => _core.QuarantinePath(g.DuplicatePath, "dedup.bulk", "Verified SHA-256 duplicate copy", 14, 100UL * 1024 * 1024 * 1024),
+                "quarantine" => _core.QuarantinePath(g.DuplicatePath, "dedup.bulk", "Verified SHA-256 duplicate copy", 14, vaultFree),
                 _ => _core.RecyclePath(g.DuplicatePath)
             };
             if (ok)
@@ -1867,7 +2726,8 @@ public sealed partial class MainWindow : Window
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
-        if (_core.QuarantinePath(dupPath, "dedup.duplicate", "Verified SHA-256 duplicate copy", 14, 100UL * 1024 * 1024 * 1024))
+        ulong vaultFree = DclutrCoreService.GetVaultDriveFreeBytes();
+        if (_core.QuarantinePath(dupPath, "dedup.duplicate", "Verified SHA-256 duplicate copy", 14, vaultFree))
         {
             RemoveDuplicateGroupFromList(dupPath);
             LoadQuarantineVault();

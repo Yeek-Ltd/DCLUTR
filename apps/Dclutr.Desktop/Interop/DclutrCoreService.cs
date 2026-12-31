@@ -11,7 +11,8 @@ public sealed record DriveHealthModel(
     string Format,
     ulong UsedBytes,
     ulong FreeBytes,
-    double UsedPercent)
+    double UsedPercent,
+    string ThemeKey = "dark")
 {
     public ulong TotalBytes => UsedBytes + FreeBytes;
     public string HeaderText => $"{RootPath.TrimEnd('\\')} ({Format})";
@@ -24,20 +25,20 @@ public sealed record DriveHealthModel(
             ? "Getting Full"
             : "Healthy";
     public SolidColorBrush StatusBackground => UsedPercent >= 90.0
-        ? new SolidColorBrush(Color.FromArgb(255, 59, 27, 34))    // Red soft
+        ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "caution_soft")
         : UsedPercent >= 80.0
-            ? new SolidColorBrush(Color.FromArgb(255, 56, 40, 20)) // Orange soft
-            : new SolidColorBrush(Color.FromArgb(255, 22, 50, 38)); // Green soft
+            ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "review_soft")
+            : DclutrCoreService.ResolveSemanticBrush(ThemeKey, "safe_soft");
     public SolidColorBrush StatusForeground => UsedPercent >= 90.0
-        ? new SolidColorBrush(Color.FromArgb(255, 255, 107, 107)) // Red
+        ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "caution")
         : UsedPercent >= 80.0
-            ? new SolidColorBrush(Color.FromArgb(255, 245, 166, 35)) // Orange
-            : new SolidColorBrush(Color.FromArgb(255, 76, 208, 128)); // Green
+            ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "review")
+            : DclutrCoreService.ResolveSemanticBrush(ThemeKey, "safe");
     public SolidColorBrush BarForeground => UsedPercent >= 90.0
-        ? new SolidColorBrush(Color.FromArgb(255, 255, 107, 107)) // Red bar
+        ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "caution")
         : UsedPercent >= 80.0
-            ? new SolidColorBrush(Color.FromArgb(255, 245, 166, 35)) // Orange bar
-            : new SolidColorBrush(Color.FromArgb(255, 56, 161, 248)); // Brand Azure blue bar
+            ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "review")
+            : DclutrCoreService.ResolveSemanticBrush(ThemeKey, "accent");
     public string StatusTooltip =>
         $"Real free-space status ({UsedPercent:0.0}% used). Hardware SMART telemetry is not queried.";
 }
@@ -71,7 +72,11 @@ public sealed record AppItemModel(
     string InstallLocation,
     string UninstallCommand = "",
     string DisplayIcon = "",
-    ImageSource? AppIcon = null)
+    ImageSource? AppIcon = null,
+    string LeftoverPath = "",
+    ulong LeftoverBytes = 0,
+    int LastUsedDays = -1,
+    bool IsPortable = false)
 {
     private static readonly Color[] AvatarPalette =
     {
@@ -102,6 +107,18 @@ public sealed record AppItemModel(
     public Visibility IconVisibility => AppIcon is not null ? Visibility.Visible : Visibility.Collapsed;
     public Visibility InitialsVisibility => AppIcon is null ? Visibility.Visible : Visibility.Collapsed;
     public string SizeDisplay => SizeBytes > 0 ? DclutrCoreService.FormatBytes(SizeBytes) : "Size N/A";
+    public bool HasLeftovers => !string.IsNullOrEmpty(LeftoverPath) && LeftoverBytes > 0;
+    public Visibility LeftoverBadgeVisibility => HasLeftovers ? Visibility.Visible : Visibility.Collapsed;
+    public string LeftoverBadgeText => $"+{DclutrCoreService.FormatBytes(LeftoverBytes)} leftovers";
+    public string LastUsedDisplay => LastUsedDays switch
+    {
+        < 0 => "Unknown",
+        0 => "Today",
+        < 30 => $"{LastUsedDays}d ago",
+        < 365 => $"{LastUsedDays / 30}mo ago",
+        _ => $"{LastUsedDays / 365}y ago"
+    };
+    public string SubtitleText => $"{Publisher} • Last used {LastUsedDisplay}";
     public string Initials
     {
         get
@@ -114,7 +131,7 @@ public sealed record AppItemModel(
             return Name.Length >= 2 ? Name[..2].ToUpperInvariant() : Name.ToUpperInvariant();
         }
     }
-    public string BadgeText => Protected ? "Protected OS" : "Win32";
+    public string BadgeText => Protected ? "Protected OS" : IsPortable ? "Portable" : "Win32";
 }
 
 public sealed record CleanupItemModel(
@@ -122,7 +139,8 @@ public sealed record CleanupItemModel(
     string Confidence,
     ulong Bytes,
     string Path,
-    string Summary)
+    string Summary,
+    string ThemeKey = "dark")
 {
     public string FriendlyTitle
     {
@@ -135,14 +153,74 @@ public sealed record CleanupItemModel(
     public string SizeDisplay => DclutrCoreService.FormatBytes(Bytes);
     public string BadgeText => RiskTier == "Safe" ? "100% Safe" : "Review First";
     public SolidColorBrush BadgeBackground => RiskTier == "Safe"
-        ? new SolidColorBrush(Color.FromArgb(255, 25, 51, 38))
-        : new SolidColorBrush(Color.FromArgb(255, 52, 42, 24));
+        ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "safe_soft")
+        : DclutrCoreService.ResolveSemanticBrush(ThemeKey, "review_soft");
     public SolidColorBrush BadgeForeground => RiskTier == "Safe"
-        ? new SolidColorBrush(Color.FromArgb(255, 76, 208, 128))
-        : new SolidColorBrush(Color.FromArgb(255, 245, 183, 78));
+        ? DclutrCoreService.ResolveSemanticBrush(ThemeKey, "safe")
+        : DclutrCoreService.ResolveSemanticBrush(ThemeKey, "review");
     public string ShortReason => Summary;
     public string ProvenanceLine => $"Why found: {Summary} • {Confidence} confidence";
+
+    public string CategoryKey
+    {
+        get
+        {
+            string combined = $"{Path} {Summary}".ToLowerInvariant();
+            if (combined.Contains("recycle bin")
+                || combined.Contains("\\temp")
+                || combined.Contains("crashdump")
+                || combined.Contains("windows\\logs")
+                || combined.Contains("prefetch")
+                || combined.Contains("wer"))
+            {
+                return "temp";
+            }
+            if (combined.Contains("chrome")
+                || combined.Contains("edge")
+                || combined.Contains("firefox")
+                || combined.Contains("brave")
+                || combined.Contains("opera")
+                || combined.Contains("discord")
+                || combined.Contains("spotify")
+                || combined.Contains("slack")
+                || combined.Contains("teams")
+                || combined.Contains("code cache")
+                || combined.Contains("gpucache")
+                || combined.Contains("cache"))
+            {
+                return "browser";
+            }
+            if (combined.Contains("\\downloads"))
+            {
+                return "downloads";
+            }
+            return "dev";
+        }
+    }
+
+    public static (string Title, string Description, int SortOrder) GetCategoryMeta(string categoryKey) =>
+        categoryKey switch
+        {
+            "temp" => ("Windows & System Temp", "Recycle Bin, system & user temporary files, crash dumps, and stale logs.", 0),
+            "browser" => ("Browser & App Caches", "Cached web assets and media that apps rebuild automatically when needed.", 1),
+            "downloads" => ("Downloads Triage", "Large installers, archives, and older files sitting in your Downloads folder.", 2),
+            _ => ("Stale Dev & Drive Caches", "Inactive build artifacts, package caches, and temp folders across drives.", 3)
+        };
 }
+
+public sealed record RawAppEntry(
+    string Name,
+    string Publisher,
+    ulong SizeBytes,
+    bool Protected,
+    string InstallLocation,
+    string UninstallCommand,
+    string DisplayIcon,
+    byte[]? IconPixels,
+    string LeftoverPath = "",
+    ulong LeftoverBytes = 0,
+    int LastUsedDays = -1,
+    bool IsPortable = false);
 
 public sealed record DuplicateGroupModel(
     ulong FileSizeBytes,
@@ -343,43 +421,174 @@ internal sealed class DclutrCoreService : IDisposable
     public bool QuarantinePath(string path, string ruleId, string reason, ushort days, ulong freeBytes) =>
         NativeMethods.QuarantinePath(path, ruleId, reason, days, freeBytes) == 0;
 
-    public unsafe List<AppItemModel> LoadInstalledApps(int maxItems = 250)
+    private static readonly HashSet<string> GenericAppTokens = new(StringComparer.OrdinalIgnoreCase)
     {
-        var list = new List<AppItemModel>();
-        if (_session == 0) return list;
-        uint count = Math.Min(NativeMethods.RefreshApps(_session), (uint)maxItems);
-        byte* buf = stackalloc byte[2048];
-        for (uint i = 0; i < count; i++)
-        {
-            int len = NativeMethods.GetAppTsv(_session, i, buf, 2048);
-            if (len <= 0) continue;
-            var parts = Encoding.UTF8.GetString(buf, len).Split('\t');
-            if (parts.Length < 5) continue;
-            _ = ulong.TryParse(parts[2], out ulong bytes);
-            string uninst = parts.Length >= 6 ? parts[5] : string.Empty;
-            string dispIcon = parts.Length >= 7 ? parts[6] : string.Empty;
-            ImageSource? icon = AppIconExtractor.TryExtractIcon(dispIcon, parts[4]);
-            list.Add(new AppItemModel(parts[0], parts[1], bytes, parts[3] == "1", parts[4], uninst, dispIcon, icon));
-        }
-        return list;
+        "microsoft", "windows", "common", "update", "google", "adobe",
+        "intel", "nvidia", "amd", "realtek", "app", "the"
+    };
+
+    public List<AppItemModel> LoadInstalledApps(int maxItems = 250)
+    {
+        return LoadInstalledAppsRaw(maxItems)
+            .Select(raw => new AppItemModel(
+                raw.Name,
+                raw.Publisher,
+                raw.SizeBytes,
+                raw.Protected,
+                raw.InstallLocation,
+                raw.UninstallCommand,
+                raw.DisplayIcon,
+                AppIconExtractor.CreateBitmapFromPixels(raw.IconPixels),
+                raw.LeftoverPath,
+                raw.LeftoverBytes,
+                raw.LastUsedDays,
+                raw.IsPortable))
+            .ToList();
     }
 
-    public unsafe List<CleanupItemModel> LoadCleanupCandidates(int maxItems = 100)
+    public unsafe List<RawAppEntry> LoadInstalledAppsRaw(int maxItems = 250)
     {
-        var list = new List<CleanupItemModel>();
-        if (_session == 0) return list;
-        uint count = Math.Min(NativeMethods.CleanupCount(_session), (uint)maxItems);
-        byte* buf = stackalloc byte[2048];
-        for (uint i = 0; i < count; i++)
+        lock (_sync)
         {
-            int len = NativeMethods.GetCleanupTsv(_session, i, buf, 2048);
-            if (len <= 0) continue;
-            var parts = Encoding.UTF8.GetString(buf, len).Split('\t');
-            if (parts.Length < 5) continue;
-            _ = ulong.TryParse(parts[2], out ulong bytes);
-            list.Add(new CleanupItemModel(parts[0], parts[1], bytes, parts[3], parts[4]));
+            var list = new List<RawAppEntry>();
+            if (_session == 0) return list;
+            uint count = Math.Min(NativeMethods.RefreshApps(_session), (uint)maxItems);
+            byte* buf = stackalloc byte[2048];
+            for (uint i = 0; i < count; i++)
+            {
+                int len = NativeMethods.GetAppTsv(_session, i, buf, 2048);
+                if (len <= 0) continue;
+                var parts = Encoding.UTF8.GetString(buf, len).Split('\t');
+                if (parts.Length < 5) continue;
+                string name = parts[0];
+                string publisher = parts[1];
+                _ = ulong.TryParse(parts[2], out ulong bytes);
+                bool isProtected = parts[3] == "1";
+                string installLoc = parts[4];
+                string uninst = parts.Length >= 6 ? parts[5] : string.Empty;
+                string dispIcon = parts.Length >= 7 ? parts[6] : string.Empty;
+                byte[]? iconPixels = AppIconExtractor.TryExtractIconPixels(dispIcon, installLoc);
+                string leftoverPath = isProtected ? string.Empty : FindMatchingAppDataFolder(name);
+                ulong leftoverBytes = string.IsNullOrEmpty(leftoverPath) ? 0UL : EstimateFolderBytesCapped(leftoverPath, maxDepth: 2, maxFiles: 250);
+                int lastUsedDays = EstimateLastUsedDays(installLoc, dispIcon);
+                bool isPortable = string.IsNullOrWhiteSpace(uninst);
+                list.Add(new RawAppEntry(name, publisher, bytes, isProtected, installLoc, uninst, dispIcon, iconPixels, leftoverPath, leftoverBytes, lastUsedDays, isPortable));
+            }
+            return list;
         }
-        return list;
+    }
+
+    private static string FindMatchingAppDataFolder(string appName)
+    {
+        string clean = appName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+        if (clean.Length < 3 || GenericAppTokens.Contains(clean)) return string.Empty;
+        foreach (var root in new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+        })
+        {
+            if (string.IsNullOrEmpty(root)) continue;
+            string candidate = System.IO.Path.Combine(root, clean);
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        return string.Empty;
+    }
+
+    private static ulong EstimateFolderBytesCapped(string dirPath, int maxDepth = 2, int maxFiles = 250)
+    {
+        if (string.IsNullOrWhiteSpace(dirPath) || !Directory.Exists(dirPath)) return 0;
+        ulong total = 0;
+        int seenFiles = 0;
+        var stack = new Stack<(string Path, int Depth)>();
+        stack.Push((dirPath, 0));
+
+        while (stack.Count > 0 && seenFiles < maxFiles)
+        {
+            var (current, depth) = stack.Pop();
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(current))
+                {
+                    if (seenFiles >= maxFiles) break;
+                    seenFiles++;
+                    try
+                    {
+                        var info = new FileInfo(file);
+                        if (info.Length > 0) total += (ulong)info.Length;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            if (depth >= maxDepth || seenFiles >= maxFiles) continue;
+            try
+            {
+                foreach (var sub in Directory.EnumerateDirectories(current))
+                {
+                    stack.Push((sub, depth + 1));
+                }
+            }
+            catch { }
+        }
+        return total;
+    }
+
+    private static int EstimateLastUsedDays(string installLocation, string displayIcon)
+    {
+        try
+        {
+            DateTime? dt = null;
+            if (!string.IsNullOrWhiteSpace(installLocation))
+            {
+                string dir = installLocation.Trim(' ', '"');
+                if (Directory.Exists(dir))
+                {
+                    dt = Directory.GetLastWriteTimeUtc(dir);
+                }
+            }
+
+            if (dt is null && !string.IsNullOrWhiteSpace(displayIcon))
+            {
+                string iconPath = displayIcon.Trim();
+                int commaIdx = iconPath.LastIndexOf(',');
+                if (commaIdx > 0) iconPath = iconPath[..commaIdx];
+                iconPath = Environment.ExpandEnvironmentVariables(iconPath.Trim(' ', '"'));
+                if (File.Exists(iconPath))
+                {
+                    dt = File.GetLastWriteTimeUtc(iconPath);
+                }
+            }
+
+            if (dt.HasValue && dt.Value.Year > 1980)
+            {
+                return (int)Math.Max(0, (DateTime.UtcNow - dt.Value).TotalDays);
+            }
+        }
+        catch { }
+        return -1;
+    }
+
+    public unsafe List<CleanupItemModel> LoadCleanupCandidates(string themeKey = "dark", int maxItems = 100)
+    {
+        lock (_sync)
+        {
+            var list = new List<CleanupItemModel>();
+            if (_session == 0) return list;
+            uint count = Math.Min(NativeMethods.CleanupCount(_session), (uint)maxItems);
+            byte* buf = stackalloc byte[2048];
+            for (uint i = 0; i < count; i++)
+            {
+                int len = NativeMethods.GetCleanupTsv(_session, i, buf, 2048);
+                if (len <= 0) continue;
+                var parts = Encoding.UTF8.GetString(buf, len).Split('\t');
+                if (parts.Length < 5) continue;
+                _ = ulong.TryParse(parts[2], out ulong bytes);
+                list.Add(new CleanupItemModel(parts[0], parts[1], bytes, parts[3], parts[4], themeKey));
+            }
+            return list;
+        }
     }
 
     public unsafe List<DuplicateGroupModel> ScanDuplicates(ulong minFileBytes = 64 * 1024, int maxGroups = 100)
@@ -445,6 +654,64 @@ internal sealed class DclutrCoreService : IDisposable
     public bool PurgeQuarantine(string id) => NativeMethods.PurgeQuarantine(id) == 0;
 
     public uint EmptyQuarantine() => NativeMethods.EmptyQuarantine();
+
+    public uint SweepExpiredQuarantine() => NativeMethods.SweepExpiredQuarantine();
+
+    public static ulong GetVaultDriveFreeBytes()
+    {
+        try
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string? root = System.IO.Path.GetPathRoot(localApp);
+            if (!string.IsNullOrEmpty(root))
+            {
+                var di = new DriveInfo(root);
+                if (di.IsReady && di.AvailableFreeSpace > 0)
+                {
+                    return (ulong)di.AvailableFreeSpace;
+                }
+            }
+        }
+        catch { }
+        return 10UL * 1024 * 1024 * 1024;
+    }
+
+    public static SolidColorBrush ResolveSemanticBrush(string themeKey, string token)
+    {
+        if (themeKey == "hc")
+        {
+            return token switch
+            {
+                "safe" or "review" or "caution" or "accent" => new SolidColorBrush(Color.FromArgb(255, 255, 255, 0)),
+                _ => new SolidColorBrush(Color.FromArgb(255, 0, 0, 0))
+            };
+        }
+        if (themeKey == "light")
+        {
+            return token switch
+            {
+                "safe_soft" => new SolidColorBrush(Color.FromArgb(255, 236, 249, 241)),
+                "safe" => new SolidColorBrush(Color.FromArgb(255, 14, 122, 62)),
+                "review_soft" => new SolidColorBrush(Color.FromArgb(255, 255, 244, 229)),
+                "review" => new SolidColorBrush(Color.FromArgb(255, 200, 109, 0)),
+                "caution_soft" => new SolidColorBrush(Color.FromArgb(255, 254, 242, 242)),
+                "caution" => new SolidColorBrush(Color.FromArgb(255, 200, 30, 30)),
+                "accent" => new SolidColorBrush(Color.FromArgb(255, 0, 114, 206)),
+                _ => new SolidColorBrush(Color.FromArgb(255, 20, 25, 32))
+            };
+        }
+        return token switch
+        {
+            "safe_soft" => new SolidColorBrush(Color.FromArgb(255, 22, 50, 38)),
+            "safe" => new SolidColorBrush(Color.FromArgb(255, 76, 208, 128)),
+            "review_soft" => new SolidColorBrush(Color.FromArgb(255, 56, 40, 20)),
+            "review" => new SolidColorBrush(Color.FromArgb(255, 245, 166, 35)),
+            "caution_soft" => new SolidColorBrush(Color.FromArgb(255, 59, 27, 34)),
+            "caution" => new SolidColorBrush(Color.FromArgb(255, 255, 107, 107)),
+            "accent" => new SolidColorBrush(Color.FromArgb(255, 56, 161, 248)),
+            _ => new SolidColorBrush(Color.FromArgb(255, 242, 246, 252))
+        };
+    }
 
     public bool ExportReport(bool isJson, string outPath, bool redactUsernames) =>
         _session != 0 && NativeMethods.ExportReport(_session, isJson ? 1u : 0u, outPath, redactUsernames) == 0;

@@ -17,6 +17,14 @@ internal static class AppIconExtractor
 
     public static ImageSource? TryExtractIcon(string? displayIcon, string? installLocation)
     {
+        return CreateBitmapFromPixels(TryExtractIconPixels(displayIcon, installLocation));
+    }
+
+    /// <summary>
+    /// Extracts raw 32x32 top-down BGRA pixel bytes safely on any thread (including background workers).
+    /// </summary>
+    public static byte[]? TryExtractIconPixels(string? displayIcon, string? installLocation)
+    {
         (string path, int index) = ResolveIconSource(displayIcon, installLocation);
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
@@ -33,12 +41,28 @@ internal static class AppIconExtractor
         nint hIcon = large[0];
         try
         {
-            return IconHandleToBitmap(hIcon);
+            return IconHandleToPixels(hIcon);
         }
         finally
         {
             _ = DestroyIcon(hIcon);
         }
+    }
+
+    /// <summary>
+    /// Creates a WinUI 3 <see cref="WriteableBitmap"/> from raw 32x32 BGRA pixels on the UI thread.
+    /// </summary>
+    public static ImageSource? CreateBitmapFromPixels(byte[]? pixels)
+    {
+        if (pixels is null || pixels.Length != 32 * 32 * 4)
+        {
+            return null;
+        }
+        var wb = new WriteableBitmap(32, 32);
+        using var stream = wb.PixelBuffer.AsStream();
+        stream.Write(pixels, 0, pixels.Length);
+        wb.Invalidate();
+        return wb;
     }
 
     private static (string path, int index) ResolveIconSource(string? displayIcon, string? installLocation)
@@ -83,7 +107,7 @@ internal static class AppIconExtractor
         return (string.Empty, 0);
     }
 
-    private static WriteableBitmap? IconHandleToBitmap(nint hIcon)
+    private static byte[]? IconHandleToPixels(nint hIcon)
     {
         if (!GetIconInfo(hIcon, out var iconInfo))
         {
@@ -146,11 +170,7 @@ internal static class AppIconExtractor
                 }
             }
 
-            var wb = new WriteableBitmap(width, height);
-            using var stream = wb.PixelBuffer.AsStream();
-            stream.Write(pixels, 0, pixels.Length);
-            wb.Invalidate();
-            return wb;
+            return pixels;
         }
         finally
         {

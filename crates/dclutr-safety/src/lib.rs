@@ -589,4 +589,31 @@ mod tests {
         assert_eq!(freed, 21);
         assert!(!tmp.exists());
     }
+
+    #[test]
+    fn quarantine_blocks_path_traversal_ids() {
+        let base = std::env::temp_dir().join(format!("dclutr_trav_test_{}", std::process::id()));
+        let vault = QuarantineVault::new(
+            base.join("vault"),
+            base.join("logs").join("cleanup-audit.jsonl"),
+            QuarantinePolicy::default(),
+        );
+        assert!(matches!(
+            vault.restore_entry("../escape"),
+            Err(SafetyError::NotFound(_))
+        ));
+        assert!(matches!(
+            vault.purge_entry("../escape"),
+            Err(SafetyError::NotFound(_))
+        ));
+        assert!(matches!(
+            vault.restore_entry(r"foo\bar"),
+            Err(SafetyError::NotFound(_))
+        ));
+        assert!(matches!(
+            vault.purge_entry("a/b"),
+            Err(SafetyError::NotFound(_))
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

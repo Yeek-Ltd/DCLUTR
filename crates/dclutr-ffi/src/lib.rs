@@ -853,6 +853,16 @@ pub extern "C" fn dclutr_empty_quarantine() -> u32 {
     QuarantineVault::default_user_vault().empty_vault() as u32
 }
 
+/// Sweeps and removes expired Quarantine Vault entries (past retention window). Returns removed count.
+#[unsafe(no_mangle)]
+pub extern "C" fn dclutr_sweep_expired_quarantine() -> u32 {
+    let now_s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    QuarantineVault::default_user_vault().sweep_expired(now_s) as u32
+}
+
 /// Exports an offline HTML (`format_code == 0`) or JSON (`format_code == 1`) report from `session`.
 ///
 /// # Safety
