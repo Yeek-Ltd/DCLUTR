@@ -16,7 +16,6 @@
 
 [Setup]
 AppId={{7B6F5C42-3D2E-4C19-9E73-6E8E5A21B901}
-AppMutex=Global\DCLUTR_App_Instance_7B6F5C42,Local\DCLUTR_App_Instance_7B6F5C42
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}

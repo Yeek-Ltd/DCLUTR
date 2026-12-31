@@ -50,7 +50,7 @@ Grab the latest release from **[GitHub Releases](https://github.com/Yeek-Ltd/DCL
 - **`Dclutr-Portable-*-win-x64.zip`** — Zero-install portable archive
 - **`SHA256SUMS.txt`** — Cryptographic checksums for every release artifact
 
-> **Winget** manifests for `v0.1.5` are included in [`winget/`](winget/) and prepared for submission to `microsoft/winget-pkgs` (`winget install YeekLtd.DCLUTR` once merged).
+> **Winget** manifests for `v0.1.6` are included in [`winget/`](winget/) and prepared for submission to `microsoft/winget-pkgs` (`winget install YeekLtd.DCLUTR` once merged).
 
 ## Code Signing Policy
 
