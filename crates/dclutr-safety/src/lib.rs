@@ -214,7 +214,7 @@ fn remove_dir_best_effort(dir: &std::path::Path, keep_root: bool) -> (u64, bool)
             removed_any |= sub_removed;
         } else {
             let len = m.len();
-            if std::fs::remove_file(&p).is_ok() {
+            if remove_file_clearing_readonly(&p) {
                 freed = freed.saturating_add(len);
                 removed_any = true;
             }
@@ -224,6 +224,262 @@ fn remove_dir_best_effort(dir: &std::path::Path, keep_root: bool) -> (u64, bool)
         removed_any = true;
     }
     (freed, removed_any)
+}
+
+/// Removes a file, clearing Windows `Read-Only` attribute and retrying if needed.
+fn remove_file_clearing_readonly(path: &std::path::Path) -> bool {
+    if std::fs::remove_file(path).is_ok() {
+        return true;
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(path, perms);
+            return std::fs::remove_file(path).is_ok();
+        }
+    }
+    false
+}
+
+/// Describes a running Windows process currently holding a file lock.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LockingProcess {
+    pub pid: u32,
+    pub app_name: String,
+    pub closable: bool,
+}
+
+/// Identifies running apps/services holding open file locks inside `target` (file or directory)
+/// using the native Windows Restart Manager API (`rstrtmgr.dll`).
+#[cfg(windows)]
+pub fn find_locking_processes(target: &std::path::Path) -> Vec<LockingProcess> {
+    win_rm::find_locking_processes(target)
+}
+
+#[cfg(not(windows))]
+pub fn find_locking_processes(_target: &std::path::Path) -> Vec<LockingProcess> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+mod win_rm {
+    use std::collections::HashMap;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+
+    use super::LockingProcess;
+
+    const ERROR_MORE_DATA: u32 = 234;
+    const CCH_RM_SESSION_KEY: usize = 32;
+    const RM_SERVICE: u32 = 3;
+    const RM_EXPLORER: u32 = 4;
+    const RM_CRITICAL: u32 = 1000;
+
+    #[repr(C)]
+    #[derive(Copy, Clone, Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Copy, Clone, Default)]
+    struct RmUniqueProcess {
+        dw_process_id: u32,
+        process_start_time: FileTime,
+    }
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct RmProcessInfo {
+        process: RmUniqueProcess,
+        str_app_name: [u16; 256],
+        str_service_short_name: [u16; 64],
+        application_type: u32,
+        app_status: u32,
+        ts_session_id: u32,
+        b_restartable: i32,
+    }
+
+    impl Default for RmProcessInfo {
+        fn default() -> Self {
+            Self {
+                process: RmUniqueProcess::default(),
+                str_app_name: [0; 256],
+                str_service_short_name: [0; 64],
+                application_type: 0,
+                app_status: 0,
+                ts_session_id: 0,
+                b_restartable: 0,
+            }
+        }
+    }
+
+    #[link(name = "rstrtmgr")]
+    unsafe extern "system" {
+        fn RmStartSession(
+            p_session_handle: *mut u32,
+            dw_session_flags: u32,
+            str_session_key: *mut u16,
+        ) -> u32;
+        fn RmRegisterResources(
+            dw_session_handle: u32,
+            n_files: u32,
+            rgs_file_names: *const *const u16,
+            n_applications: u32,
+            rg_applications: *const RmUniqueProcess,
+            n_services: u32,
+            rgs_service_names: *const *const u16,
+        ) -> u32;
+        fn RmGetList(
+            dw_session_handle: u32,
+            pn_proc_info_needed: *mut u32,
+            pn_proc_info: *mut u32,
+            rg_affected_apps: *mut RmProcessInfo,
+            lpdw_reboot_reasons: *mut u32,
+        ) -> u32;
+        fn RmEndSession(dw_session_handle: u32) -> u32;
+    }
+
+    fn collect_sample_files(target: &Path, out: &mut Vec<PathBuf>, max_files: usize) {
+        if out.len() >= max_files {
+            return;
+        }
+        let Ok(m) = std::fs::symlink_metadata(target) else {
+            return;
+        };
+        if m.file_type().is_symlink() {
+            return;
+        }
+        if m.is_file() {
+            out.push(target.to_path_buf());
+            return;
+        }
+        if m.is_dir()
+            && let Ok(rd) = std::fs::read_dir(target)
+        {
+            for entry in rd.flatten() {
+                if out.len() >= max_files {
+                    break;
+                }
+                collect_sample_files(&entry.path(), out, max_files);
+            }
+        }
+    }
+
+    fn utf16_to_string(buf: &[u16]) -> String {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..len]).trim().to_string()
+    }
+
+    pub fn find_locking_processes(target: &Path) -> Vec<LockingProcess> {
+        let mut files = Vec::new();
+        collect_sample_files(target, &mut files, 96);
+        if files.is_empty() {
+            return Vec::new();
+        }
+
+        let wide_storage: Vec<Vec<u16>> = files
+            .iter()
+            .map(|p| p.as_os_str().encode_wide().chain(Some(0)).collect())
+            .collect();
+        let ptrs: Vec<*const u16> = wide_storage.iter().map(|v| v.as_ptr()).collect();
+
+        let mut session: u32 = 0;
+        let mut session_key = [0u16; CCH_RM_SESSION_KEY + 1];
+        // SAFETY: standard Win32 Restart Manager session initialization.
+        if unsafe { RmStartSession(&mut session, 0, session_key.as_mut_ptr()) } != 0 {
+            return Vec::new();
+        }
+
+        let mut results: HashMap<u32, LockingProcess> = HashMap::new();
+        let self_pid = std::process::id();
+
+        // SAFETY: valid session handle and null-terminated UTF-16 path pointers.
+        if unsafe {
+            RmRegisterResources(
+                session,
+                ptrs.len() as u32,
+                ptrs.as_ptr(),
+                0,
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+            )
+        } == 0
+        {
+            let mut needed: u32 = 0;
+            let mut count: u32 = 0;
+            let mut reason: u32 = 0;
+            // SAFETY: querying required buffer size first.
+            let rc = unsafe {
+                RmGetList(
+                    session,
+                    &mut needed,
+                    &mut count,
+                    std::ptr::null_mut(),
+                    &mut reason,
+                )
+            };
+            if (rc == ERROR_MORE_DATA || rc == 0) && needed > 0 {
+                let mut infos = vec![RmProcessInfo::default(); needed as usize];
+                count = needed;
+                // SAFETY: `infos` has `count` elements.
+                if unsafe {
+                    RmGetList(
+                        session,
+                        &mut needed,
+                        &mut count,
+                        infos.as_mut_ptr(),
+                        &mut reason,
+                    )
+                } == 0
+                {
+                    for info in infos.into_iter().take(count as usize) {
+                        let pid = info.process.dw_process_id;
+                        if pid == 0 || pid == self_pid {
+                            continue;
+                        }
+                        let name = utf16_to_string(&info.str_app_name);
+                        if name.is_empty() {
+                            continue;
+                        }
+                        let lower = name.to_ascii_lowercase();
+                        let is_critical_name = lower.contains("windows explorer")
+                            || lower.contains("dclutr")
+                            || lower.contains("antimalware")
+                            || lower.contains("defender")
+                            || lower.contains("system");
+                        let closable = !matches!(
+                            info.application_type,
+                            RM_SERVICE | RM_EXPLORER | RM_CRITICAL
+                        ) && !is_critical_name;
+
+                        results.entry(pid).or_insert(LockingProcess {
+                            pid,
+                            app_name: name,
+                            closable,
+                        });
+                    }
+                }
+            }
+        }
+
+        // SAFETY: always close the Restart Manager session.
+        unsafe {
+            let _ = RmEndSession(session);
+        }
+
+        let mut list: Vec<LockingProcess> = results.into_values().collect();
+        list.sort_by(|a, b| {
+            b.closable
+                .cmp(&a.closable)
+                .then_with(|| a.app_name.cmp(&b.app_name))
+        });
+        list
+    }
 }
 
 /// Classifies a path's baseline risk floor (protected paths always return [`RiskTier::Protected`]).

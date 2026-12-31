@@ -138,6 +138,8 @@ public sealed record DuplicateGroupModel(
     public string DuplicateLabel => DuplicatePath;
 }
 
+public sealed record LockingAppModel(int Pid, string AppName, bool Closable);
+
 public sealed record QuarantineItemModel(
     string Id,
     ulong Bytes,
@@ -282,6 +284,25 @@ internal sealed class DclutrCoreService : IDisposable
     public bool RecyclePath(string path) => NativeMethods.RecyclePath(path) == 0;
 
     public bool PermanentDeletePath(string path) => NativeMethods.PermanentDeletePath(path) == 0;
+
+    public unsafe List<LockingAppModel> FindLockingApps(string path)
+    {
+        var list = new List<LockingAppModel>();
+        byte* buf = stackalloc byte[8192];
+        int len = NativeMethods.FindLockingApps(path, buf, 8192);
+        if (len <= 0) return list;
+        string raw = Encoding.UTF8.GetString(buf, len);
+        foreach (var line in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = line.Split('\t');
+            if (parts.Length < 3) continue;
+            if (int.TryParse(parts[0], out int pid))
+            {
+                list.Add(new LockingAppModel(pid, parts[1], parts[2] == "1"));
+            }
+        }
+        return list;
+    }
 
     public bool EmptyRecycleBin() => NativeMethods.EmptyRecycleBin() == 0;
 

@@ -104,6 +104,9 @@ internal static partial class NativeMethods
     [LibraryImport(CoreLib, EntryPoint = "dclutr_permanent_delete_path", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int PermanentDeletePath(string pathUtf8);
 
+    [LibraryImport(CoreLib, EntryPoint = "dclutr_find_locking_apps", StringMarshalling = StringMarshalling.Utf8)]
+    internal static unsafe partial int FindLockingApps(string pathUtf8, byte* outBuf, uint outBufLen);
+
     [LibraryImport(CoreLib, EntryPoint = "dclutr_empty_recycle_bin")]
     internal static partial int EmptyRecycleBin();
 

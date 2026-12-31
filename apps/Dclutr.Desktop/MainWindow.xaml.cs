@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Window
     private string _closePreference = "ask"; // "ask" | "tray" | "exit"
     private SystemTrayIcon? _trayIcon;
     private string _activeThemeKey = "dark";
-    private const string CurrentAppVersion = "v0.1.2";
+    private const string CurrentAppVersion = "v0.1.3";
     private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLTR/releases/latest";
     private const string AllowedReleaseDownloadPrefix = "https://github.com/yeekcay/DCLTR/releases/download/";
     private string _pendingUpdateVersion = string.Empty;
@@ -1215,8 +1215,89 @@ public sealed partial class MainWindow : Window
         DeclutterPermDeleteBtn.IsEnabled = false;
         DeclutterHeroText.Text = $"Cleaning {selected.Count} selected item(s)...";
 
-        int succeeded = await Task.Run(() =>
+        int succeeded = await RunDeclutterBatchAsync(selected, mode, recycleBinVirtualPath);
+
+        // Check Windows Restart Manager for any running apps still locking files in cleaned folders.
+        var lockingApps = await Task.Run(() =>
         {
+            var map = new Dictionary<int, LockingAppModel>();
+            foreach (var item in selected)
+            {
+                if (item.Path == recycleBinVirtualPath || !Directory.Exists(item.Path)) continue;
+                foreach (var app in _core.FindLockingApps(item.Path))
+                {
+                    map.TryAdd(app.Pid, app);
+                }
+            }
+            return map.Values.ToList();
+        });
+
+        var closableApps = lockingApps.Where(a => a.Closable).ToList();
+        var systemLocks = lockingApps.Where(a => !a.Closable).Select(a => a.AppName).Distinct().ToList();
+
+        if (closableApps.Count > 0)
+        {
+            var uniqueNames = closableApps.Select(a => a.AppName).Distinct().OrderBy(n => n).ToList();
+            string appListText = string.Join("\n", uniqueNames.Select(n => $"• {n}"));
+            string sysNote = systemLocks.Count > 0
+                ? $"\n\n(Windows system services also holding files: {string.Join(", ", systemLocks.Take(3))} — these will stay untouched.)"
+                : string.Empty;
+
+            var lockDialog = new ContentDialog
+            {
+                Title = "Some files are in use by running apps",
+                Content =
+                    $"The following app(s) are currently holding files open in the selected folders:\n\n{appListText}\n\n" +
+                    $"Close these app(s) and retry cleaning?{sysNote}",
+                PrimaryButtonText = "Close Apps & Retry",
+                CloseButtonText = "Skip Locked Files",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = RootGrid.XamlRoot
+            };
+
+            if (await lockDialog.ShowAsync() == ContentDialogResult.Primary)
+            {
+                DeclutterHeroText.Text = "Closing locking apps and retrying cleanup...";
+                await Task.Run(() =>
+                {
+                    foreach (var app in closableApps)
+                    {
+                        try
+                        {
+                            using var p = Process.GetProcessById(app.Pid);
+                            if (!p.HasExited)
+                            {
+                                _ = p.CloseMainWindow();
+                                if (!p.WaitForExit(1500))
+                                {
+                                    p.Kill(entireProcessTree: true);
+                                    p.WaitForExit(1500);
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                    Thread.Sleep(400);
+                });
+                succeeded = await RunDeclutterBatchAsync(selected, mode, recycleBinVirtualPath);
+            }
+        }
+
+        await RunPcClutterScanAsync();
+        LoadQuarantineVault();
+        RefreshDriveHealthCard();
+
+        string toastDetail = systemLocks.Count > 0
+            ? $"Cleaned {succeeded}/{selected.Count} item(s) via {dest}. Remaining files are locked by Windows services ({string.Join(", ", systemLocks.Take(3))})."
+            : $"Cleaned {succeeded}/{selected.Count} item(s) via {dest}.";
+        ShowToast("Smart Declutter Complete", toastDetail, InfoBarSeverity.Success);
+    }
+
+    private Task<int> RunDeclutterBatchAsync(List<CleanupItemModel> selected, string mode, string recycleBinVirtualPath)
+    {
+        return Task.Run(() =>
+        {
+            if (_core is null) return 0;
             int okCount = 0;
             foreach (var item in selected)
             {
@@ -1232,14 +1313,6 @@ public sealed partial class MainWindow : Window
             }
             return okCount;
         });
-
-        await RunPcClutterScanAsync();
-        LoadQuarantineVault();
-        RefreshDriveHealthCard();
-        ShowToast(
-            "Smart Declutter Complete",
-            $"Cleaned {succeeded}/{selected.Count} item(s) via {dest} (any files locked by running apps were safely skipped).",
-            InfoBarSeverity.Success);
     }
 
     private void LoadCleanupCandidates()

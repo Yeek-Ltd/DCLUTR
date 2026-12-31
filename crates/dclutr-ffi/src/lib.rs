@@ -573,6 +573,44 @@ pub unsafe extern "C" fn dclutr_permanent_delete_path(path_utf8: *const c_char) 
     }
 }
 
+/// Queries Windows Restart Manager (`rstrtmgr.dll`) for processes locking files under `path_utf8`.
+/// Writes newline-separated TSV rows (`pid\tapp_name\tclosable_0_or_1`) into `out_buf`.
+///
+/// # Safety
+/// `path_utf8` must be valid UTF-8 C string; `out_buf` writable for `out_buf_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dclutr_find_locking_apps(
+    path_utf8: *const c_char,
+    out_buf: *mut u8,
+    out_buf_len: u32,
+) -> i32 {
+    if path_utf8.is_null() {
+        return -1;
+    }
+    // SAFETY: validated pointer.
+    let Ok(p) = unsafe { CStr::from_ptr(path_utf8) }.to_str() else {
+        return -2;
+    };
+    let procs = dclutr_safety::find_locking_processes(Path::new(p));
+    if procs.is_empty() {
+        return 0;
+    }
+    let mut out = String::new();
+    for proc in procs {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!(
+            "{}\t{}\t{}",
+            proc.pid,
+            proc.app_name.replace(['\t', '\r', '\n'], " "),
+            if proc.closable { 1 } else { 0 }
+        ));
+    }
+    // SAFETY: caller provides writable `out_buf`.
+    unsafe { copy_str_to_buf(&out, out_buf, out_buf_len) }
+}
+
 /// Empties the Windows Recycle Bin across all drives. Returns `0` on success.
 #[unsafe(no_mangle)]
 pub extern "C" fn dclutr_empty_recycle_bin() -> i32 {
