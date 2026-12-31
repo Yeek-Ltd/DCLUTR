@@ -507,7 +507,10 @@
               </StackPanel>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
                 <Button Content="Scan Now" Click="OnScanPcClutterClicked" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" />
-                <Button Content="Select All Safe" Click="OnSelectSafeDeclutter" HorizontalAlignment="Stretch" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Content="Select All Safe" Click="OnSelectSafeDeclutter" />
+                  <Button Content="Deselect All" Click="OnDeselectAllDeclutter" />
+                </StackPanel>
               </StackPanel>
             </Grid>
           </Border>
@@ -549,11 +552,19 @@
             <Grid>
               <StackPanel VerticalAlignment="Center" Spacing="2">
                 <TextBlock x:Name="DeclutterSelectedText" Text="Selected: 0 items (0 B)" FontSize="14" FontWeight="SemiBold" />
-                <TextBlock Text="100% reversible — send to Recycle Bin or 14-Day Quarantine Vault" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
+                <TextBlock Text="Recycle Bin &amp; Quarantine are reversible; Permanently Delete frees space immediately." FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
               </StackPanel>
-              <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="10">
+              <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="DeclutterQuarantineBtn" Content="Move to 14-Day Quarantine" Click="OnCleanSelectedQuarantine" IsEnabled="False" />
                 <Button x:Name="DeclutterRecycleBtn" Content="Clean to Recycle Bin" Click="OnCleanSelectedRecycle" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" />
+                <Button
+                  x:Name="DeclutterPermDeleteBtn"
+                  Content="Permanently Delete..."
+                  Click="OnCleanSelectedPermanentDelete"
+                  IsEnabled="False"
+                  Foreground="{ThemeResource DclutrCaution}"
+                  BorderBrush="{ThemeResource DclutrCaution}"
+                  Background="{ThemeResource DclutrCautionSoft}" />
               </StackPanel>
             </Grid>
           </Border>

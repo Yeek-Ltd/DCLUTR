@@ -43,7 +43,7 @@ public sealed partial class MainWindow : Window
     private string _closePreference = "ask"; // "ask" | "tray" | "exit"
     private SystemTrayIcon? _trayIcon;
     private string _activeThemeKey = "dark";
-    private const string CurrentAppVersion = "v0.1.0";
+    private const string CurrentAppVersion = "v0.1.1";
     private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLTR/releases/latest";
     private string _pendingUpdateVersion = string.Empty;
     private string _pendingUpdateUrl = "https://github.com/yeekcay/DCLTR/releases/latest";
@@ -1004,6 +1004,12 @@ public sealed partial class MainWindow : Window
         UpdateDeclutterSelectionSummary();
     }
 
+    private void OnDeselectAllDeclutter(object sender, RoutedEventArgs e)
+    {
+        DeclutterListView.SelectedItems.Clear();
+        UpdateDeclutterSelectionSummary();
+    }
+
     private void OnDeclutterSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         UpdateDeclutterSelectionSummary();
 
@@ -1018,15 +1024,19 @@ public sealed partial class MainWindow : Window
         DeclutterSelectedText.Text = $"Selected: {count} item{(count == 1 ? "" : "s")} ({DclutrCoreService.FormatBytes(total)})";
         DeclutterRecycleBtn.IsEnabled = count > 0;
         DeclutterQuarantineBtn.IsEnabled = count > 0;
+        DeclutterPermDeleteBtn.IsEnabled = count > 0;
     }
 
     private async void OnCleanSelectedRecycle(object sender, RoutedEventArgs e) =>
-        await CleanSelectedDeclutterAsync(useQuarantine: false);
+        await CleanSelectedDeclutterAsync("recycle");
 
     private async void OnCleanSelectedQuarantine(object sender, RoutedEventArgs e) =>
-        await CleanSelectedDeclutterAsync(useQuarantine: true);
+        await CleanSelectedDeclutterAsync("quarantine");
 
-    private async Task CleanSelectedDeclutterAsync(bool useQuarantine)
+    private async void OnCleanSelectedPermanentDelete(object sender, RoutedEventArgs e) =>
+        await CleanSelectedDeclutterAsync("delete");
+
+    private async Task CleanSelectedDeclutterAsync(string mode)
     {
         if (_core is null || DeclutterListView.SelectedItems.Count == 0) return;
         var selected = DeclutterListView.SelectedItems.OfType<CleanupItemModel>().ToList();
@@ -1035,15 +1045,28 @@ public sealed partial class MainWindow : Window
 
         const string recycleBinVirtualPath = "Windows Recycle Bin (All Drives)";
         bool includesRecycleBin = selected.Any(s => s.Path == recycleBinVirtualPath);
-        string dest = useQuarantine ? "14-Day Quarantine Vault" : "Windows Recycle Bin";
-        string extraNote = includesRecycleBin
-            ? "\n\nNote: Emptying Windows Recycle Bin across all drives frees space immediately."
-            : "\n\n100% reversible and logged locally.";
+
+        string dest = mode switch
+        {
+            "delete" => "Permanent Delete",
+            "quarantine" => "14-Day Quarantine Vault",
+            _ => "Windows Recycle Bin"
+        };
+        string title = mode == "delete"
+            ? $"⚠ Permanently delete {selected.Count} clutter item(s) ({DclutrCoreService.FormatBytes(totalBytes)})?"
+            : $"Reclaim {DclutrCoreService.FormatBytes(totalBytes)}?";
+        string content = mode == "delete"
+            ? $"Permanently delete {selected.Count} selected clutter item(s)?\n\nThese items will NOT go to the Recycle Bin and CANNOT be undone. Disk space will be freed immediately (protected OS paths remain blocked)."
+            : $"Clean {selected.Count} selected clutter item(s) ({dest})?" + (includesRecycleBin
+                ? "\n\nNote: Emptying Windows Recycle Bin across all drives frees space immediately."
+                : "\n\n100% reversible and logged locally.");
+        string primaryBtn = mode == "delete" ? "Permanently Delete" : "Clean Selected";
+
         var dialog = new ContentDialog
         {
-            Title = $"Reclaim {DclutrCoreService.FormatBytes(totalBytes)}?",
-            Content = $"Clean {selected.Count} selected clutter item(s) ({dest})?{extraNote}",
-            PrimaryButtonText = "Clean Selected",
+            Title = title,
+            Content = content,
+            PrimaryButtonText = primaryBtn,
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot
@@ -1055,9 +1078,12 @@ public sealed partial class MainWindow : Window
         {
             bool ok = item.Path == recycleBinVirtualPath
                 ? _core.EmptyRecycleBin()
-                : useQuarantine
-                    ? _core.QuarantinePath(item.Path, "smart.declutter", item.Summary, 14, 100UL * 1024 * 1024 * 1024)
-                    : _core.RecyclePath(item.Path);
+                : mode switch
+                {
+                    "delete" => _core.PermanentDeletePath(item.Path),
+                    "quarantine" => _core.QuarantinePath(item.Path, "smart.declutter", item.Summary, 14, 100UL * 1024 * 1024 * 1024),
+                    _ => _core.RecyclePath(item.Path)
+                };
             if (ok) succeeded++;
         }
 
