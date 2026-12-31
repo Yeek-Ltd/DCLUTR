@@ -179,6 +179,9 @@ pub unsafe extern "C" fn dclutr_scan_path(
         2 => ScanMode::Win32Parallel,
         _ => ScanMode::Auto,
     };
+    // Free any previous scan tree immediately so two full trees are never alive at once.
+    sess.tree = None;
+    sess.duplicates.clear();
     match scan_path(Path::new(path_str), scan_mode) {
         Ok(res) => {
             sess.last_elapsed_ms = res.summary.elapsed.as_secs_f64() * 1000.0;

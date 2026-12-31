@@ -313,70 +313,402 @@ fn namespace_rank(ns: u8) -> u8 {
     }
 }
 
-/// Filters `$FILE_NAME` links per parent directory so DOS 8.3 short aliases are dropped whenever
-/// a Win32/POSIX name exists in the same parent, while genuine cross-directory hardlinks remain.
-fn deduplicate_links(links: &[MftNameLink]) -> Vec<&MftNameLink> {
-    let mut best_by_parent: HashMap<u64, Vec<&MftNameLink>> = HashMap::new();
-    for link in links {
-        best_by_parent
-            .entry(link.parent_ref)
-            .or_default()
-            .push(link);
-    }
+const NO_LINK: u32 = u32::MAX;
+const REC_FLAG_DIR: u8 = 1 << 0;
+const REC_FLAG_HAS_DATA: u8 = 1 << 1;
 
-    let mut out = Vec::new();
-    for (_, group) in best_by_parent {
-        let has_non_dos = group.iter().any(|l| l.namespace != NS_DOS);
-        let mut kept: Vec<&MftNameLink> = group
-            .into_iter()
-            .filter(|l| !has_non_dos || l.namespace != NS_DOS)
-            .collect();
-        kept.sort_by_key(|l| std::cmp::Reverse(namespace_rank(l.namespace)));
-        out.extend(kept);
+#[derive(Copy, Clone, Debug)]
+struct CompactMftRecord {
+    record_number: u64,
+    logical_size: u64,
+    allocated_size: u64,
+    modified_epoch_s: u32,
+    win_attributes: u32,
+    first_link: u32,
+    flags: u8,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct CompactNameLink {
+    parent_ref: u64,
+    name_offset: u32,
+    name_len: u16,
+    namespace: u8,
+    next: u32,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct CompactExtension {
+    base_record_ref: u64,
+    logical_size: u64,
+    allocated_size: u64,
+    first_link: u32,
+    has_data_attr: bool,
+}
+
+fn push_name_to_slab(slab: &mut Vec<u8>, name: &str) -> (u32, u16) {
+    let mut bytes = name.as_bytes();
+    if bytes.len() > u16::MAX as usize {
+        let mut end = u16::MAX as usize;
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        bytes = &bytes[..end];
     }
-    out
+    let Ok(offset) = u32::try_from(slab.len()) else {
+        return (0, 0);
+    };
+    slab.extend_from_slice(bytes);
+    (offset, bytes.len() as u16)
+}
+
+fn decode_utf16_le_into(raw: &[u8], out: &mut String, stack_buf: &mut [u16; 256]) {
+    out.clear();
+    let count = raw.len() / 2;
+    if count <= stack_buf.len() {
+        for (i, chunk) in raw.chunks_exact(2).enumerate() {
+            stack_buf[i] = u16::from_le_bytes([chunk[0], chunk[1]]);
+        }
+        for ch in char::decode_utf16(stack_buf[..count].iter().copied()) {
+            out.push(ch.unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+    } else {
+        let iter = raw
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]));
+        for ch in char::decode_utf16(iter) {
+            out.push(ch.unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+    }
+}
+
+/// Deduplicates `scratch` in-place per `parent_ref`: drops DOS 8.3 short aliases whenever
+/// a Win32/POSIX name exists in the same parent, and orders each parent's kept links by
+/// namespace rank descending (highest quality name first).
+fn deduplicate_compact_links(scratch: &mut Vec<CompactNameLink>) {
+    if scratch.len() <= 1 {
+        return;
+    }
+    scratch.sort_unstable_by(|a, b| {
+        a.parent_ref
+            .cmp(&b.parent_ref)
+            .then_with(|| namespace_rank(b.namespace).cmp(&namespace_rank(a.namespace)))
+    });
+
+    let mut write = 0usize;
+    let mut read = 0usize;
+    while read < scratch.len() {
+        let parent = scratch[read].parent_ref;
+        let group_start = read;
+        let mut has_non_dos = false;
+        while read < scratch.len() && scratch[read].parent_ref == parent {
+            if scratch[read].namespace != NS_DOS {
+                has_non_dos = true;
+            }
+            read += 1;
+        }
+        for i in group_start..read {
+            if has_non_dos && scratch[i].namespace == NS_DOS {
+                continue;
+            }
+            scratch[write] = scratch[i];
+            write += 1;
+        }
+    }
+    scratch.truncate(write);
 }
 
 /// Assembles parsed MFT records (including `$ATTRIBUTE_LIST` extension records and WinSxS hardlinks)
-/// into a finalized [`FileTree`].
+/// into a finalized [`FileTree`] using flat contiguous arenas to minimize peak scan RAM.
 pub struct MftTreeBuilder {
     volume_label: String,
-    records: HashMap<u64, ParsedMftRecord>,
-    extensions: Vec<ParsedMftRecord>,
+    records: Vec<CompactMftRecord>,
+    links: Vec<CompactNameLink>,
+    name_slab: Vec<u8>,
+    extensions: Vec<CompactExtension>,
+    scratch_name: String,
+    last_rec_num: u64,
+    is_sorted: bool,
 }
 
 impl MftTreeBuilder {
     pub fn new(volume_label: impl Into<String>, expected_records: usize) -> Self {
+        let initial = expected_records / 2;
         Self {
             volume_label: volume_label.into(),
-            records: HashMap::with_capacity(expected_records),
+            records: Vec::with_capacity(initial),
+            links: Vec::with_capacity(initial),
+            name_slab: Vec::with_capacity(initial.saturating_mul(16)),
             extensions: Vec::new(),
+            scratch_name: String::with_capacity(128),
+            last_rec_num: 0,
+            is_sorted: true,
         }
     }
 
+    /// Streams a raw MFT record buffer directly into the compact arena with zero per-record
+    /// heap allocations. Enforces the same privacy invariants as [`parse_mft_record`].
+    pub fn push_raw_record(&mut self, record: &mut [u8], record_number: u64, sector_size: usize) {
+        if !apply_usa_fixup(record, sector_size) {
+            return;
+        }
+        let Some(flags) = read_u16_le(record, 22) else {
+            return;
+        };
+        if !is_record_in_use(flags) {
+            return; // Privacy invariant: skip deleted/unallocated records
+        }
+        let Some(first_attr_off) = read_u16_le(record, 20).map(usize::from) else {
+            return;
+        };
+        let Some(base_raw) = read_u64_le(record, 32) else {
+            return;
+        };
+        let base_record_ref = base_raw & 0x0000_FFFF_FFFF_FFFF;
+        let is_dir = (flags & MFT_RECORD_DIRECTORY) != 0;
+
+        let mut modified_epoch_s = 0u32;
+        let mut win_attributes = 0u32;
+        let mut logical_size = 0u64;
+        let mut allocated_size = 0u64;
+        let mut has_data_attr = false;
+        let mut first_link = NO_LINK;
+        let mut tail_link = NO_LINK;
+        let mut utf16_buf = [0u16; 256];
+
+        let mut off = first_attr_off;
+        while off + 8 <= record.len() {
+            let Some(attr_type) = read_u32_le(record, off) else {
+                break;
+            };
+            if attr_type == ATTR_END_MARKER || attr_type == 0 {
+                break;
+            }
+            let Some(attr_len) = read_u32_le(record, off + 4).map(|v| v as usize) else {
+                break;
+            };
+            if attr_len < 16 || off + attr_len > record.len() {
+                break;
+            }
+            let attr = &record[off..off + attr_len];
+            let non_resident = attr[8] != 0;
+            let name_len = attr[9];
+
+            match attr_type {
+                ATTR_STANDARD_INFORMATION if !non_resident => {
+                    if let Some(val_off) = read_u16_le(attr, 20).map(usize::from)
+                        && val_off + 36 <= attr.len()
+                    {
+                        if let Some(mod_ft) = read_u64_le(attr, val_off + 8) {
+                            modified_epoch_s = filetime_to_unix_s(mod_ft);
+                        }
+                        if let Some(dos_attrs) = read_u32_le(attr, val_off + 32) {
+                            win_attributes = dos_attrs;
+                        }
+                    }
+                }
+                ATTR_FILE_NAME if !non_resident => {
+                    if let Some(val_off) = read_u16_le(attr, 20).map(usize::from)
+                        && val_off + 66 <= attr.len()
+                        && let Some(parent_raw) = read_u64_le(attr, val_off)
+                    {
+                        let parent_ref = parent_raw & 0x0000_FFFF_FFFF_FFFF;
+                        let fname_len = usize::from(attr[val_off + 64]);
+                        let namespace = attr[val_off + 65];
+                        let name_byte_end = val_off + 66 + fname_len * 2;
+                        if name_byte_end <= attr.len() {
+                            decode_utf16_le_into(
+                                &attr[val_off + 66..name_byte_end],
+                                &mut self.scratch_name,
+                                &mut utf16_buf,
+                            );
+                            let (name_offset, packed_len) =
+                                push_name_to_slab(&mut self.name_slab, &self.scratch_name);
+                            let Ok(link_idx) = u32::try_from(self.links.len()) else {
+                                off += attr_len;
+                                continue;
+                            };
+                            self.links.push(CompactNameLink {
+                                parent_ref,
+                                name_offset,
+                                name_len: packed_len,
+                                namespace,
+                                next: NO_LINK,
+                            });
+                            if first_link == NO_LINK {
+                                first_link = link_idx;
+                            } else {
+                                self.links[tail_link as usize].next = link_idx;
+                            }
+                            tail_link = link_idx;
+                        }
+                    }
+                }
+                ATTR_DATA if name_len == 0 => {
+                    // Privacy invariant: NEVER read resident payload bytes — read length header only.
+                    has_data_attr = true;
+                    if !non_resident {
+                        if let Some(val_len) = read_u32_le(attr, 16) {
+                            logical_size = logical_size.max(u64::from(val_len));
+                        }
+                    } else if attr.len() >= 64 {
+                        let lowest_vcn = read_u64_le(attr, 16).unwrap_or(0);
+                        let comp_unit = read_u16_le(attr, 34).unwrap_or(0);
+                        if lowest_vcn == 0 {
+                            let alloc_sz = read_u64_le(attr, 40).unwrap_or(0);
+                            let real_sz = read_u64_le(attr, 48).unwrap_or(0);
+                            let effective_alloc = if comp_unit > 0 && attr.len() >= 72 {
+                                read_u64_le(attr, 64).unwrap_or(alloc_sz)
+                            } else {
+                                alloc_sz
+                            };
+                            logical_size = logical_size.max(real_sz);
+                            allocated_size = allocated_size.max(effective_alloc);
+                        }
+                    }
+                }
+                _ => {}
+            }
+
+            off += attr_len;
+        }
+
+        if base_record_ref != 0 && base_record_ref != record_number {
+            self.extensions.push(CompactExtension {
+                base_record_ref,
+                logical_size,
+                allocated_size,
+                first_link,
+                has_data_attr,
+            });
+            return;
+        }
+
+        if !self.records.is_empty() && record_number <= self.last_rec_num {
+            self.is_sorted = false;
+        }
+        self.last_rec_num = record_number;
+
+        let mut rec_flags = 0u8;
+        if is_dir {
+            rec_flags |= REC_FLAG_DIR;
+        }
+        if has_data_attr {
+            rec_flags |= REC_FLAG_HAS_DATA;
+        }
+        self.records.push(CompactMftRecord {
+            record_number,
+            logical_size,
+            allocated_size,
+            modified_epoch_s,
+            win_attributes,
+            first_link,
+            flags: rec_flags,
+        });
+    }
+
     pub fn push(&mut self, rec: ParsedMftRecord) {
+        let mut first_link = NO_LINK;
+        let mut tail_link = NO_LINK;
+        for link in rec.links {
+            let (name_offset, name_len) = push_name_to_slab(&mut self.name_slab, &link.name);
+            let Ok(link_idx) = u32::try_from(self.links.len()) else {
+                continue;
+            };
+            self.links.push(CompactNameLink {
+                parent_ref: link.parent_ref,
+                name_offset,
+                name_len,
+                namespace: link.namespace,
+                next: NO_LINK,
+            });
+            if first_link == NO_LINK {
+                first_link = link_idx;
+            } else {
+                self.links[tail_link as usize].next = link_idx;
+            }
+            tail_link = link_idx;
+        }
+
         if rec.base_record_ref != 0 && rec.base_record_ref != rec.record_number {
-            self.extensions.push(rec);
-        } else {
-            self.records.insert(rec.record_number, rec);
+            self.extensions.push(CompactExtension {
+                base_record_ref: rec.base_record_ref,
+                logical_size: rec.logical_size,
+                allocated_size: rec.allocated_size,
+                first_link,
+                has_data_attr: rec.has_data_attr,
+            });
+            return;
+        }
+
+        if !self.records.is_empty() && rec.record_number <= self.last_rec_num {
+            self.is_sorted = false;
+        }
+        self.last_rec_num = rec.record_number;
+
+        let mut rec_flags = 0u8;
+        if rec.is_dir {
+            rec_flags |= REC_FLAG_DIR;
+        }
+        if rec.has_data_attr {
+            rec_flags |= REC_FLAG_HAS_DATA;
+        }
+        self.records.push(CompactMftRecord {
+            record_number: rec.record_number,
+            logical_size: rec.logical_size,
+            allocated_size: rec.allocated_size,
+            modified_epoch_s: rec.modified_epoch_s,
+            win_attributes: rec.win_attributes,
+            first_link,
+            flags: rec_flags,
+        });
+    }
+
+    fn collect_links(links: &[CompactNameLink], first: u32, out: &mut Vec<CompactNameLink>) {
+        out.clear();
+        let mut cursor = first;
+        while cursor != NO_LINK {
+            let link = links[cursor as usize];
+            out.push(link);
+            cursor = link.next;
         }
     }
 
     /// Merges extension records, deduplicates WinSxS hardlinks, and builds a finalized [`FileTree`].
     pub fn build(mut self) -> FileTree {
-        // 1. Merge extension records into their base records.
-        for ext in self.extensions {
-            if let Some(base) = self.records.get_mut(&ext.base_record_ref) {
-                base.links.extend(ext.links);
+        if !self.is_sorted {
+            self.records.sort_unstable_by_key(|r| r.record_number);
+        }
+
+        // 1. Merge extension records into their base records via binary search on record_number.
+        let extensions = std::mem::take(&mut self.extensions);
+        for ext in extensions {
+            if let Ok(idx) = self
+                .records
+                .binary_search_by_key(&ext.base_record_ref, |r| r.record_number)
+            {
+                let base = &mut self.records[idx];
+                if ext.first_link != NO_LINK {
+                    if base.first_link == NO_LINK {
+                        base.first_link = ext.first_link;
+                    } else {
+                        let mut tail = base.first_link;
+                        while self.links[tail as usize].next != NO_LINK {
+                            tail = self.links[tail as usize].next;
+                        }
+                        self.links[tail as usize].next = ext.first_link;
+                    }
+                }
                 if ext.has_data_attr {
                     base.logical_size = base.logical_size.max(ext.logical_size);
                     base.allocated_size = base.allocated_size.max(ext.allocated_size);
+                    base.flags |= REC_FLAG_HAS_DATA;
                 }
             }
         }
 
         let estimated_nodes = self.records.len() + 1;
-        let mut tree = FileTree::with_capacity(estimated_nodes, estimated_nodes * 18);
+        let mut tree = FileTree::with_capacity(estimated_nodes, self.name_slab.len() + 16);
 
         // NodeId(0) is always the volume root (NTFS Record 5).
         let root_id = tree.push_node(NodeInput {
@@ -389,23 +721,29 @@ impl MftTreeBuilder {
             flags: node_flags::DIRECTORY,
         });
 
-        let mut mft_to_node: HashMap<u64, NodeId> = HashMap::with_capacity(estimated_nodes);
+        // 2. Index ONLY directories (~10% of MFT records) instead of every file.
+        let dir_count = self
+            .records
+            .iter()
+            .filter(|r| r.record_number >= 16 && (r.flags & REC_FLAG_DIR) != 0)
+            .count();
+        let mut mft_to_node: HashMap<u64, NodeId> = HashMap::with_capacity(dir_count + 1);
         mft_to_node.insert(ROOT_MFT_RECORD, root_id);
 
-        // 2. Group directory records by parent_ref for clean O(N) top-down BFS insertion.
-        let mut dir_children: HashMap<u64, Vec<(u64, String, u32, u32)>> = HashMap::new();
-        for (&mft_id, rec) in &self.records {
-            if mft_id < 16 || !rec.is_dir {
+        let mut dir_children: HashMap<u64, Vec<u32>> = HashMap::with_capacity(dir_count / 2 + 1);
+        let mut scratch_links: Vec<CompactNameLink> = Vec::with_capacity(8);
+
+        for (rec_idx, rec) in self.records.iter().enumerate() {
+            if rec.record_number < 16 || (rec.flags & REC_FLAG_DIR) == 0 {
                 continue;
             }
-            let deduped = deduplicate_links(&rec.links);
-            if let Some(primary) = deduped.first() {
-                dir_children.entry(primary.parent_ref).or_default().push((
-                    mft_id,
-                    primary.name.clone(),
-                    rec.modified_epoch_s,
-                    rec.win_attributes,
-                ));
+            Self::collect_links(&self.links, rec.first_link, &mut scratch_links);
+            deduplicate_compact_links(&mut scratch_links);
+            if let Some(primary) = scratch_links.first() {
+                dir_children
+                    .entry(primary.parent_ref)
+                    .or_default()
+                    .push(rec_idx as u32);
             }
         }
 
@@ -413,43 +751,62 @@ impl MftTreeBuilder {
         while let Some(parent_mft) = queue.pop_front() {
             let parent_node = mft_to_node[&parent_mft];
             if let Some(kids) = dir_children.remove(&parent_mft) {
-                for (child_mft, name, mod_s, win_attrs) in kids {
-                    let flags = map_ntfs_flags(win_attrs, true, false);
+                for rec_idx in kids {
+                    let rec = self.records[rec_idx as usize];
+                    Self::collect_links(&self.links, rec.first_link, &mut scratch_links);
+                    deduplicate_compact_links(&mut scratch_links);
+                    let Some(primary) = scratch_links.first() else {
+                        continue;
+                    };
+                    let start = primary.name_offset as usize;
+                    let end = start + primary.name_len as usize;
+                    let Ok(name) = std::str::from_utf8(&self.name_slab[start..end]) else {
+                        continue;
+                    };
+                    let flags = map_ntfs_flags(rec.win_attributes, true, false);
                     let cid = tree.push_node(NodeInput {
                         parent: parent_node,
-                        name: &name,
+                        name,
                         logical_size: 0,
                         allocated_size: 0,
-                        modified_epoch_s: mod_s,
+                        modified_epoch_s: rec.modified_epoch_s,
                         ext_id: ExtId(0),
                         flags,
                     });
-                    mft_to_node.insert(child_mft, cid);
-                    queue.push_back(child_mft);
+                    mft_to_node.insert(rec.record_number, cid);
+                    queue.push_back(rec.record_number);
                 }
             }
         }
+        drop(dir_children);
+        drop(queue);
 
         // 3. Insert all active files with WinSxS hardlink deduplication:
         //    Only the first link carries `allocated_size`; secondary hardlinks record `allocated_size = 0`
         //    and `node_flags::HARDLINKED` so physical disk usage is never double-counted.
-        for (&mft_id, rec) in &self.records {
-            if mft_id < 16 || rec.is_dir {
+        for rec in &self.records {
+            if rec.record_number < 16 || (rec.flags & REC_FLAG_DIR) != 0 {
                 continue;
             }
-            let deduped = deduplicate_links(&rec.links);
-            if deduped.is_empty() {
+            Self::collect_links(&self.links, rec.first_link, &mut scratch_links);
+            deduplicate_compact_links(&mut scratch_links);
+            if scratch_links.is_empty() {
                 continue;
             }
-            let is_hardlinked = deduped.len() > 1;
+            let is_hardlinked = scratch_links.len() > 1;
             let is_cloud = (rec.win_attributes
                 & (ATTR_OFFLINE | ATTR_RECALL_ON_DATA_ACCESS | ATTR_RECALL_ON_OPEN))
                 != 0;
             let flags = map_ntfs_flags(rec.win_attributes, false, is_hardlinked);
             let mut allocated_assigned = false;
 
-            for link in deduped {
+            for link in &scratch_links {
                 let Some(&parent_node) = mft_to_node.get(&link.parent_ref) else {
+                    continue;
+                };
+                let start = link.name_offset as usize;
+                let end = start + link.name_len as usize;
+                let Ok(name) = std::str::from_utf8(&self.name_slab[start..end]) else {
                     continue;
                 };
                 let alloc = if is_cloud || allocated_assigned {
@@ -458,10 +815,10 @@ impl MftTreeBuilder {
                     allocated_assigned = true;
                     rec.allocated_size
                 };
-                let ext_id = tree.intern_ext_for_name(&link.name);
+                let ext_id = tree.intern_ext_for_name(name);
                 tree.push_node(NodeInput {
                     parent: parent_node,
-                    name: &link.name,
+                    name,
                     logical_size: rec.logical_size,
                     allocated_size: alloc,
                     modified_epoch_s: rec.modified_epoch_s,
@@ -470,6 +827,14 @@ impl MftTreeBuilder {
                 });
             }
         }
+
+        // Release all temporary builder arenas before finalizing/shrinking `FileTree`.
+        drop(mft_to_node);
+        drop(scratch_links);
+        drop(self.records);
+        drop(self.links);
+        drop(self.name_slab);
+        drop(self.scratch_name);
 
         tree.finalize();
         tree
@@ -688,5 +1053,66 @@ mod tests {
         // Total physical allocated bytes on C: must be 102_400 (NOT 204_800!)
         assert_eq!(tree.node(NodeId(0)).unwrap().allocated_size, 102_400);
         assert_eq!(tree.descendant_file_count(NodeId(0)), 2);
+    }
+
+    #[test]
+    fn raw_streaming_builder_filters_dos_aliases_and_deduplicates_hardlinks() {
+        let mut builder = MftTreeBuilder::new("C:", 16);
+
+        let mut d1 = build_synthetic_record(
+            MFT_RECORD_IN_USE | MFT_RECORD_DIRECTORY,
+            0,
+            ROOT_MFT_RECORD,
+            "Windows",
+            NS_WIN32,
+            0,
+            0,
+        );
+        let mut d2 = build_synthetic_record(
+            MFT_RECORD_IN_USE | MFT_RECORD_DIRECTORY,
+            0,
+            ROOT_MFT_RECORD,
+            "WinSxS",
+            NS_WIN32,
+            0,
+            0,
+        );
+        let mut f_base = build_synthetic_record(
+            MFT_RECORD_IN_USE,
+            0,
+            20,
+            "KERNEL~1.DLL",
+            NS_DOS,
+            64_000,
+            65_536,
+        );
+        let mut f_ext_win32 =
+            build_synthetic_record(MFT_RECORD_IN_USE, 30, 20, "kernelbase.dll", NS_WIN32, 0, 0);
+        let mut f_ext_hardlink =
+            build_synthetic_record(MFT_RECORD_IN_USE, 30, 21, "kernelbase.dll", NS_WIN32, 0, 0);
+        let mut deleted = build_synthetic_record(
+            0,
+            0,
+            ROOT_MFT_RECORD,
+            "deleted.bin",
+            NS_WIN32,
+            999_999,
+            999_999,
+        );
+
+        builder.push_raw_record(&mut d1, 20, 512);
+        builder.push_raw_record(&mut d2, 21, 512);
+        builder.push_raw_record(&mut f_base, 30, 512);
+        builder.push_raw_record(&mut f_ext_win32, 31, 512);
+        builder.push_raw_record(&mut f_ext_hardlink, 32, 512);
+        builder.push_raw_record(&mut deleted, 33, 512);
+
+        let tree = builder.build();
+        assert_eq!(tree.node(NodeId(0)).unwrap().allocated_size, 65_536);
+        assert_eq!(tree.descendant_file_count(NodeId(0)), 2);
+        // Confirm DOS 8.3 alias in parent 20 was dropped in favor of the Win32 name.
+        let win_id = tree.children_of(NodeId(0))[0];
+        let child = tree.children_of(win_id)[0];
+        assert_eq!(tree.node_name(child), Some("kernelbase.dll"));
     }
 }

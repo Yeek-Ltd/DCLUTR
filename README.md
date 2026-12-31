@@ -45,10 +45,20 @@ Powered by Rust Core + WinUI 3 (.NET 9) • 100% Local & Offline (0 KB Network) 
 
 ## Download & Install
 
-Grab the latest release from **[GitHub Releases](https://github.com/yeekcay/DCLUTR/releases/latest)**:
+Grab the latest release from **[GitHub Releases](https://github.com/Yeek-Ltd/DCLUTR/releases/latest)**:
 - **`Dclutr-Setup-*-win-x64.exe`** — Standard Windows x64 installer (Start Menu + optional Desktop shortcut + uninstaller)
 - **`Dclutr-Portable-*-win-x64.zip`** — Zero-install portable archive
 - **`SHA256SUMS.txt`** — Cryptographic checksums for every release artifact
+
+> **Winget** manifests for `v0.1.5` are included in [`winget/`](winget/) and prepared for submission to `microsoft/winget-pkgs` (`winget install YeekLtd.DCLUTR` once merged).
+
+## Code Signing Policy
+
+Free code signing is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (pending onboarding / GitHub Actions CI activation).
+
+- **Committers and reviewers**: [yeekcay](https://github.com/yeekcay) (repository maintainer & sole approver of signed release builds)
+- **Build & verification**: Official Windows release binaries are intended to be built directly from this public repository via GitHub Actions with verifiable SHA-256 checksums (`SHA256SUMS.txt`).
+- **Privacy guarantee**: DCLUTR runs 100% locally and offline (0 KB network traffic by default), with zero telemetry, no accounts, and strictly opt-in GitHub update checks.
 
 ## Building from Source
 

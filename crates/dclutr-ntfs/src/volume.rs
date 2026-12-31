@@ -227,7 +227,7 @@ pub fn scan_ntfs_volume(drive_letter: char) -> Result<(FileTree, NtfsVolumeInfo)
         return Err(MftError::InvalidMftHeader);
     }
 
-    let expected_records = info.estimated_record_count().min(8_000_000) as usize;
+    let expected_records = info.estimated_record_count().min(4_000_000) as usize;
     let mut builder = MftTreeBuilder::new(format!("{letter}:"), expected_records);
 
     // Stream each $MFT extent in aligned 4 MiB chunks.
@@ -267,9 +267,7 @@ pub fn scan_ntfs_volume(drive_letter: char) -> Result<(FileTree, NtfsVolumeInfo)
             let valid_records = n / rec_size;
             for r in 0..valid_records {
                 let slice = &mut chunk_buf[r * rec_size..(r + 1) * rec_size];
-                if let Some(parsed) = parse_mft_record(slice, global_rec_num, sector_size, false) {
-                    builder.push(parsed);
-                }
+                builder.push_raw_record(slice, global_rec_num, sector_size);
                 global_rec_num += 1;
             }
             if n < aligned_read {

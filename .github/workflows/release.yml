@@ -48,17 +48,17 @@ jobs:
         shell: pwsh
         run: cargo build --release -p dclutr-ffi
 
-      - name: Build WinUI 3 Desktop App (x64)
+      - name: Publish WinUI 3 Desktop App (self-contained x64)
         shell: pwsh
         run: |
           dotnet restore apps\Dclutr.Desktop\Dclutr.Desktop.csproj -r win-x64
-          dotnet build apps\Dclutr.Desktop\Dclutr.Desktop.csproj -c Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64 --no-restore
+          dotnet publish apps\Dclutr.Desktop\Dclutr.Desktop.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:PublishSingleFile=false -o dist\publish-x64
 
       - name: Package Portable ZIP & Windows Installer (Inno Setup)
         shell: pwsh
         run: |
           $ver = "${{ steps.ver.outputs.clean }}"
-          $outDir = "apps\Dclutr.Desktop\bin\x64\Release\net9.0-windows10.0.22621.0\win-x64"
+          $outDir = "dist\publish-x64"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           # Remove PDB debug symbols from release package
@@ -73,13 +73,15 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc "/DMyAppVersion=$ver" "installer\Dclutr.iss"
-          Copy-Item "installer\Output\Dclutr-Setup-$ver-win-x64.exe" "dist\" -Force
+          & $iscc "/DMyAppVersion=$ver" "/DPublishDir=..\$outDir" "installer\Dclutr.iss"
+          $setupPath = "dist\Dclutr-Setup-$ver-win-x64.exe"
+          Copy-Item "installer\Output\Dclutr-Setup-$ver-win-x64.exe" $setupPath -Force
 
-          # 3. SHA-256 Checksums
-          Get-ChildItem "dist\*" -File | ForEach-Object {
-            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$h  $($_.Name)"
+          # 3. SHA-256 Checksums (Setup EXE + Portable ZIP)
+          @($setupPath, $zipPath) | ForEach-Object {
+            $item = Get-Item $_
+            $h = (Get-FileHash $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($item.Name)"
           } | Set-Content -Path "dist\SHA256SUMS.txt" -Encoding ASCII
 
       - name: Create GitHub Release

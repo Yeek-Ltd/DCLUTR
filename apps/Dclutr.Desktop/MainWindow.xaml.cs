@@ -58,11 +58,11 @@ public sealed partial class MainWindow : Window
     private string _activeWorkspaceKey = "analyzer";
     private int _scanGeneration;
     private int _dupScanGeneration;
-    private const string CurrentAppVersion = "v0.1.5";
-    private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLUTR/releases/latest";
-    private const string AllowedReleaseDownloadPrefix = "https://github.com/yeekcay/DCLUTR/releases/download/";
+    private const string CurrentAppVersion = "v0.1.6";
+    private const string GitHubReleasesApiUrl = "https://api.github.com/repos/Yeek-Ltd/DCLUTR/releases/latest";
+    private const string AllowedReleaseDownloadPrefix = "https://github.com/Yeek-Ltd/DCLUTR/releases/download/";
     private string _pendingUpdateVersion = string.Empty;
-    private string _pendingUpdateUrl = "https://github.com/yeekcay/DCLUTR/releases/latest";
+    private string _pendingUpdateUrl = "https://github.com/Yeek-Ltd/DCLUTR/releases/latest";
     private string _pendingInstallerName = string.Empty;
     private string _pendingInstallerUrl = string.Empty;
     private string _pendingChecksumsUrl = string.Empty;
@@ -627,7 +627,7 @@ public sealed partial class MainWindow : Window
 
         ShowToast(
             "Checking for Updates...",
-            "Checking GitHub Releases (yeekcay/DCLUTR) for a newer version...",
+            "Checking GitHub Releases (Yeek-Ltd/DCLUTR) for a newer version...",
             InfoBarSeverity.Informational);
         await CheckGitHubUpdatesAsync(showPopupIfFound: true, notifyUpToDate: true);
     }
@@ -734,7 +734,7 @@ public sealed partial class MainWindow : Window
         {
             Title = $"DCLUTR {targetVer} Available",
             Content = canDirectInstall
-                ? $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\nInstaller: {_pendingInstallerName}\n\nClicking 'Download & Run Installer' downloads the installer from yeekcay/DCLUTR, verifies its SHA-256 checksum against SHA256SUMS.txt, and launches the upgrade wizard."
+                ? $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\nInstaller: {_pendingInstallerName}\n\nClicking 'Download & Run Installer' downloads the installer from Yeek-Ltd/DCLUTR, verifies its SHA-256 checksum against SHA256SUMS.txt, and launches the upgrade wizard."
                 : $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\n\nDCLUTR never silently downloads or executes updates in the background. You can review the changelog and SHA-256 checksums on GitHub.",
             PrimaryButtonText = canDirectInstall ? "Download & Run Installer" : "Open GitHub Releases",
             SecondaryButtonText = canDirectInstall ? "Open GitHub Releases" : string.Empty,

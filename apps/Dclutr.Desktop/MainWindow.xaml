@@ -40,7 +40,7 @@
       <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
         <Image Source="ms-appx:///Assets/Dclutr.png" Width="26" Height="26" AutomationProperties.Name="DCLUTR Logo" />
         <TextBlock Text="DCLUTR" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextPrimary}" />
-        <TextBlock x:Name="OsBadgeText" Text="v0.1.5 • Windows 11" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextMuted}" />
+        <TextBlock x:Name="OsBadgeText" Text="v0.1.6 • Windows 11" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextMuted}" />
 
         <!-- Interactive 100% Local • Offline Privacy Manifest Pill -->
         <Button

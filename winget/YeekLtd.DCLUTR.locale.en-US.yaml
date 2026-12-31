@@ -1,0 +1,32 @@
+# Created for submission to microsoft/winget-pkgs
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: YeekLtd.DCLUTR
+PackageVersion: 0.1.5
+PackageLocale: en-US
+Publisher: Yeek Ltd
+PublisherUrl: https://github.com/Yeek-Ltd
+PublisherSupportUrl: https://github.com/Yeek-Ltd/DCLUTR/issues
+PackageName: DCLUTR
+PackageUrl: https://github.com/Yeek-Ltd/DCLUTR
+License: MIT
+LicenseUrl: https://github.com/Yeek-Ltd/DCLUTR/blob/main/LICENSE
+Copyright: Copyright (c) DCLUTR Contributors
+ShortDescription: Fast, privacy-first disk space analyzer, smart declutterer, and clean app uninstaller for Windows 11 and 10.
+Description: |-
+  DCLUTR is a native, offline-first Windows disk space analyzer, smart declutterer, duplicate finder, and clean app uninstaller built with a Rust core and WinUI 3 (.NET 9).
+  Features direct NTFS $MFT scanning, interactive Strata and Sunburst visualizations, reversible 14-day Quarantine Vault, hardware-accelerated SHA-256 duplicate detection, and zero telemetry.
+Moniker: dclutr
+Tags:
+- disk-analyzer
+- disk-cleaner
+- duplicate-finder
+- ntfs
+- privacy
+- rust
+- storage
+- uninstaller
+- windows
+ReleaseNotesUrl: https://github.com/Yeek-Ltd/DCLUTR/releases/tag/v0.1.5
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

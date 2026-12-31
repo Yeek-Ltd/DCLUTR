@@ -8,6 +8,8 @@ namespace Dclutr.Desktop.Interop;
 /// </summary>
 internal sealed class SystemTrayIcon : IDisposable
 {
+    private const uint WmQueryEndSession = 0x0011;
+    private const uint WmEndSession = 0x0016;
     private const uint WmUser = 0x0400;
     private const uint WmTrayCallback = WmUser + 0x101;
     private const uint WmLButtonUp = 0x0202;
@@ -90,6 +92,15 @@ internal sealed class SystemTrayIcon : IDisposable
 
     private nint WindowProc(nint hWnd, uint uMsg, nuint wParam, nint lParam, nuint uIdSubclass, nuint dwRefData)
     {
+        if (uMsg == WmQueryEndSession)
+        {
+            return 1;
+        }
+        if (uMsg == WmEndSession && wParam != 0)
+        {
+            _onQuit();
+            return 0;
+        }
         if (uMsg == WmTrayCallback)
         {
             uint evt = (uint)(lParam.ToInt64() & 0xFFFF);

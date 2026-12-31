@@ -265,6 +265,12 @@ impl FileTree {
     pub fn finalize(&mut self) {
         let n = self.nodes.len();
         if n == 0 {
+            self.nodes.shrink_to_fit();
+            self.name_slab.shrink_to_fit();
+            self.csr_children.shrink_to_fit();
+            self.csr_ranges.shrink_to_fit();
+            self.descendant_files.shrink_to_fit();
+            self.descendant_dirs.shrink_to_fit();
             self.finalized = true;
             return;
         }
@@ -371,6 +377,12 @@ impl FileTree {
             }
         }
 
+        self.nodes.shrink_to_fit();
+        self.name_slab.shrink_to_fit();
+        self.csr_children.shrink_to_fit();
+        self.csr_ranges.shrink_to_fit();
+        self.descendant_files.shrink_to_fit();
+        self.descendant_dirs.shrink_to_fit();
         self.finalized = true;
     }
 
