@@ -451,6 +451,7 @@ mod win_rm {
                             || lower.contains("dclutr")
                             || lower.contains("antimalware")
                             || lower.contains("defender")
+                            || lower.contains("webview2")
                             || lower.contains("system");
                         let closable = !matches!(
                             info.application_type,

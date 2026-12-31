@@ -1806,6 +1806,7 @@ public sealed partial class MainWindow : Window
                 Title = "Some files are in use by running apps",
                 Content =
                     $"The following app(s) are currently holding files open in the selected folders:\n\n{appListText}\n\n" +
+                    "Closing these app(s) will close all open windows of the listed app(s) so Windows can release the locked files cleanly. Please save any unsaved work in them first.\n\n" +
                     $"Close these app(s) and retry cleaning?{sysNote}",
                 PrimaryButtonText = "Close Apps & Retry",
                 CloseButtonText = "Skip Locked Files",
@@ -1816,28 +1817,35 @@ public sealed partial class MainWindow : Window
             if (await lockDialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 DeclutterHeroText.Text = "Closing locking apps and retrying cleanup...";
-                await Task.Run(() =>
-                {
-                    foreach (var app in closableApps)
-                    {
-                        try
-                        {
-                            using var p = Process.GetProcessById(app.Pid);
-                            if (!p.HasExited)
-                            {
-                                _ = p.CloseMainWindow();
-                                if (!p.WaitForExit(1500))
-                                {
-                                    p.Kill(entireProcessTree: true);
-                                    p.WaitForExit(1500);
-                                }
-                            }
-                        }
-                        catch { }
-                    }
-                    Thread.Sleep(400);
-                });
+                await Task.Run(() => ProcessCloser.CloseAppsGracefully(closableApps));
                 succeeded = await RunDeclutterBatchAsync(selected, mode, recycleBinVirtualPath);
+
+                // Re-check if any closable apps still held locks after retry.
+                var remainingLocks = await Task.Run(() =>
+                {
+                    var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var item in selected)
+                    {
+                        if (item.Path == recycleBinVirtualPath || !Directory.Exists(item.Path)) continue;
+                        foreach (var app in _core.FindLockingApps(item.Path))
+                        {
+                            if (app.Closable) names.Add(app.AppName);
+                        }
+                    }
+                    return names.OrderBy(n => n).ToList();
+                });
+
+                await RunPcClutterScanAsync();
+                LoadQuarantineVault();
+                RefreshDriveHealthCard();
+
+                string retryDetail = remainingLocks.Count > 0
+                    ? $"Cleaned {succeeded}/{selected.Count} item(s) via {dest}. Still in use by: {string.Join(", ", remainingLocks.Take(3))}."
+                    : systemLocks.Count > 0
+                        ? $"Cleaned {succeeded}/{selected.Count} item(s) via {dest}. Remaining files are locked by Windows services ({string.Join(", ", systemLocks.Take(3))})."
+                        : $"Cleaned {succeeded}/{selected.Count} item(s) via {dest}.";
+                ShowToast("Smart Declutter Complete", retryDetail, remainingLocks.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+                return;
             }
         }
 
