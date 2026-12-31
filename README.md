@@ -12,6 +12,20 @@ Powered by Rust Core + WinUI 3 (.NET 9) • 100% Local & Offline (0 KB Network) 
 
 ---
 
+## Screenshots
+
+<div align="center">
+  <img src="assets/screenshots/space-analyzer.png" alt="DCLUTR Space Analyzer — Storage Strata, Visual Breakdown, and Quick Preview Inspector" width="100%" />
+</div>
+
+| Smart Declutter | Clean Uninstaller |
+| :---: | :---: |
+| ![Smart Declutter](assets/screenshots/smart-declutter.png) | ![Clean Uninstaller](assets/screenshots/clean-uninstaller.png) |
+| **Duplicates** | **Quarantine, Restore & Settings** |
+| ![Duplicate Finder](assets/screenshots/duplicates.png) | ![Quarantine & Settings](assets/screenshots/quarantine-settings.png) |
+
+---
+
 ## Features
 
 - **Direct NTFS `$MFT` Space Analyzer & Fuzzy Global Search**: Reads the NTFS Master File Table directly for multi-second full-drive scans (with a fast parallel Win32 fallback), interactive Storage Strata & Visual Breakdown cards, proportional usage bars, and instant typo-tolerant Rust fuzzy search (`ext:iso`, `>100mb`, `type:dir`).
