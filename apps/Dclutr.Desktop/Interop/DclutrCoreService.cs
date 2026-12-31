@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
@@ -22,6 +23,21 @@ public sealed record DriveHealthModel(
         : UsedPercent >= 80.0
             ? "Getting Full"
             : "Healthy";
+    public SolidColorBrush StatusBackground => UsedPercent >= 90.0
+        ? new SolidColorBrush(Color.FromArgb(255, 59, 27, 34))    // Red soft
+        : UsedPercent >= 80.0
+            ? new SolidColorBrush(Color.FromArgb(255, 56, 40, 20)) // Orange soft
+            : new SolidColorBrush(Color.FromArgb(255, 22, 50, 38)); // Green soft
+    public SolidColorBrush StatusForeground => UsedPercent >= 90.0
+        ? new SolidColorBrush(Color.FromArgb(255, 255, 107, 107)) // Red
+        : UsedPercent >= 80.0
+            ? new SolidColorBrush(Color.FromArgb(255, 245, 166, 35)) // Orange
+            : new SolidColorBrush(Color.FromArgb(255, 76, 208, 128)); // Green
+    public SolidColorBrush BarForeground => UsedPercent >= 90.0
+        ? new SolidColorBrush(Color.FromArgb(255, 255, 107, 107)) // Red bar
+        : UsedPercent >= 80.0
+            ? new SolidColorBrush(Color.FromArgb(255, 245, 166, 35)) // Orange bar
+            : new SolidColorBrush(Color.FromArgb(255, 56, 161, 248)); // Brand Azure blue bar
     public string StatusTooltip =>
         $"Real free-space status ({UsedPercent:0.0}% used). Hardware SMART telemetry is not queried.";
 }
@@ -53,7 +69,9 @@ public sealed record AppItemModel(
     ulong SizeBytes,
     bool Protected,
     string InstallLocation,
-    string UninstallCommand = "")
+    string UninstallCommand = "",
+    string DisplayIcon = "",
+    ImageSource? AppIcon = null)
 {
     private static readonly Color[] AvatarPalette =
     {
@@ -81,6 +99,8 @@ public sealed record AppItemModel(
         }
     }
 
+    public Visibility IconVisibility => AppIcon is not null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility InitialsVisibility => AppIcon is null ? Visibility.Visible : Visibility.Collapsed;
     public string SizeDisplay => SizeBytes > 0 ? DclutrCoreService.FormatBytes(SizeBytes) : "Size N/A";
     public string Initials
     {
@@ -114,6 +134,12 @@ public sealed record CleanupItemModel(
     }
     public string SizeDisplay => DclutrCoreService.FormatBytes(Bytes);
     public string BadgeText => RiskTier == "Safe" ? "100% Safe" : "Review First";
+    public SolidColorBrush BadgeBackground => RiskTier == "Safe"
+        ? new SolidColorBrush(Color.FromArgb(255, 25, 51, 38))
+        : new SolidColorBrush(Color.FromArgb(255, 52, 42, 24));
+    public SolidColorBrush BadgeForeground => RiskTier == "Safe"
+        ? new SolidColorBrush(Color.FromArgb(255, 76, 208, 128))
+        : new SolidColorBrush(Color.FromArgb(255, 245, 183, 78));
     public string ShortReason => Summary;
     public string ProvenanceLine => $"Why found: {Summary} • {Confidence} confidence";
 }
@@ -331,7 +357,9 @@ internal sealed class DclutrCoreService : IDisposable
             if (parts.Length < 5) continue;
             _ = ulong.TryParse(parts[2], out ulong bytes);
             string uninst = parts.Length >= 6 ? parts[5] : string.Empty;
-            list.Add(new AppItemModel(parts[0], parts[1], bytes, parts[3] == "1", parts[4], uninst));
+            string dispIcon = parts.Length >= 7 ? parts[6] : string.Empty;
+            ImageSource? icon = AppIconExtractor.TryExtractIcon(dispIcon, parts[4]);
+            list.Add(new AppItemModel(parts[0], parts[1], bytes, parts[3] == "1", parts[4], uninst, dispIcon, icon));
         }
         return list;
     }
@@ -413,6 +441,10 @@ internal sealed class DclutrCoreService : IDisposable
     }
 
     public bool RestoreQuarantine(string id) => NativeMethods.RestoreQuarantine(id) == 0;
+
+    public bool PurgeQuarantine(string id) => NativeMethods.PurgeQuarantine(id) == 0;
+
+    public uint EmptyQuarantine() => NativeMethods.EmptyQuarantine();
 
     public bool ExportReport(bool isJson, string outPath, bool redactUsernames) =>
         _session != 0 && NativeMethods.ExportReport(_session, isJson ? 1u : 0u, outPath, redactUsernames) == 0;

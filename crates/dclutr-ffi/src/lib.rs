@@ -531,7 +531,7 @@ pub unsafe extern "C" fn dclutr_get_app_tsv(
         return -2;
     };
     let line = format!(
-        "{}\t{}\t{}\t{}\t{}\t{}",
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}",
         app.name.replace('\t', " "),
         app.publisher
             .as_deref()
@@ -547,6 +547,7 @@ pub unsafe extern "C" fn dclutr_get_app_tsv(
             .as_deref()
             .unwrap_or("")
             .replace('\t', " "),
+        app.display_icon.as_deref().unwrap_or("").replace('\t', " "),
     );
     // SAFETY: caller provides writable `out_buf`.
     unsafe { copy_str_to_buf(&line, out_buf, out_buf_len) }
@@ -821,6 +822,35 @@ pub unsafe extern "C" fn dclutr_restore_quarantine(id_utf8: *const c_char) -> i3
     } else {
         -3
     }
+}
+
+/// Permanently deletes a single Quarantine Vault entry by `id_utf8`. Returns `0` on success.
+///
+/// # Safety
+/// `id_utf8` must be a valid null-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dclutr_purge_quarantine(id_utf8: *const c_char) -> i32 {
+    if id_utf8.is_null() {
+        return -1;
+    }
+    // SAFETY: validated pointer.
+    let Ok(id) = unsafe { CStr::from_ptr(id_utf8) }.to_str() else {
+        return -2;
+    };
+    if QuarantineVault::default_user_vault()
+        .purge_entry(id)
+        .is_ok()
+    {
+        0
+    } else {
+        -3
+    }
+}
+
+/// Permanently deletes all entries in the Quarantine Vault, returning the number of purged items.
+#[unsafe(no_mangle)]
+pub extern "C" fn dclutr_empty_quarantine() -> u32 {
+    QuarantineVault::default_user_vault().empty_vault() as u32
 }
 
 /// Exports an offline HTML (`format_code == 0`) or JSON (`format_code == 1`) report from `session`.

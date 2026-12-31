@@ -191,6 +191,33 @@ impl QuarantineVault {
         Ok(entry)
     }
 
+    /// Permanently deletes a single Quarantine Vault entry by `id`, freeing disk space immediately.
+    pub fn purge_entry(&self, id: &str) -> Result<u64, SafetyError> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+            return Err(SafetyError::NotFound(id.to_string()));
+        }
+        let entry_dir = self.root_dir.join(id);
+        let manifest_path = entry_dir.join("manifest.tsv");
+        let entry = read_manifest(&manifest_path)?;
+        fs::remove_dir_all(&entry_dir)
+            .map_err(|e| SafetyError::Io(format!("purge quarantine {id}: {e}")))?;
+        let _ = self.append_audit("purge", &entry, "ok");
+        Ok(entry.allocated_bytes)
+    }
+
+    /// Permanently deletes all entries currently in the Quarantine Vault, returning how many were purged.
+    pub fn empty_vault(&self) -> usize {
+        let mut removed = 0usize;
+        for entry in self.list_entries() {
+            let dir = self.root_dir.join(&entry.id);
+            if fs::remove_dir_all(&dir).is_ok() {
+                let _ = self.append_audit("purge_all", &entry, "ok");
+                removed += 1;
+            }
+        }
+        removed
+    }
+
     /// Deletes all Quarantine Vault entries whose `expires_epoch_s <= now_epoch_s`.
     pub fn sweep_expired(&self, now_s: u64) -> usize {
         let mut removed = 0usize;

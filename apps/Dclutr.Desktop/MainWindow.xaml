@@ -10,7 +10,7 @@
     <MicaBackdrop />
   </Window.SystemBackdrop>
 
-  <Grid x:Name="RootGrid" Background="{ThemeResource DclutrSurfaceSecondary}">
+  <Grid x:Name="RootGrid" Background="{ThemeResource DclutrWindowBg}">
     <Grid.RowDefinitions>
       <RowDefinition Height="48" />
       <RowDefinition Height="*" />
@@ -30,8 +30,8 @@
 
       <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
         <Image Source="ms-appx:///Assets/Dclutr.png" Width="26" Height="26" AutomationProperties.Name="DCLUTR Logo" />
-        <TextBlock Text="DCLUTR" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextPrimary}" />
-        <TextBlock x:Name="OsBadgeText" Text="v1.0 • Windows 11" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextMuted}" />
+        <TextBlock Text="DCLUTR" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextPrimary}" />
+        <TextBlock x:Name="OsBadgeText" Text="v0.1.4 • Windows 11" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DclutrTextMuted}" />
 
         <!-- Interactive 100% Local • Offline Privacy Manifest Pill -->
         <Button
@@ -262,13 +262,13 @@
                   <Border CornerRadius="12" Padding="10" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
                     <StackPanel Spacing="5">
                       <Grid>
-                        <TextBlock Text="{x:Bind HeaderText}" FontSize="12" FontWeight="SemiBold" />
-                        <Border HorizontalAlignment="Right" CornerRadius="6" Padding="6,1" Background="{ThemeResource DclutrSafeSoft}" ToolTipService.ToolTip="{x:Bind StatusTooltip}">
-                          <TextBlock Text="{x:Bind StatusText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource DclutrSafe}" />
+                        <TextBlock Text="{x:Bind HeaderText}" FontSize="13" FontWeight="SemiBold" />
+                        <Border HorizontalAlignment="Right" CornerRadius="8" Padding="8,2" Background="{x:Bind StatusBackground}" ToolTipService.ToolTip="{x:Bind StatusTooltip}">
+                          <TextBlock Text="{x:Bind StatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{x:Bind StatusForeground}" />
                         </Border>
                       </Grid>
-                      <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind UsedPercent}" Height="5" />
-                      <TextBlock Text="{x:Bind UsageText}" FontSize="10" Foreground="{ThemeResource DclutrTextSecondary}" />
+                      <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind UsedPercent}" Foreground="{x:Bind BarForeground}" Height="6" />
+                      <TextBlock Text="{x:Bind UsageText}" FontSize="11" Foreground="{ThemeResource DclutrTextSecondary}" />
                     </StackPanel>
                   </Border>
                 </DataTemplate>
@@ -340,12 +340,13 @@
               <Button
                 x:Name="RescanBtn"
                 Click="OnScanClicked"
-                Style="{StaticResource AccentButtonStyle}"
+                Background="{ThemeResource DclutrAccentSolid}"
+                Foreground="White"
                 CornerRadius="10"
-                Padding="12,6">
+                Padding="14,7">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <FontIcon Glyph="&#xE72C;" FontSize="13" />
-                  <TextBlock x:Name="RescanLabel" Text="Scan" FontSize="12" FontWeight="SemiBold" />
+                  <FontIcon Glyph="&#xE72C;" FontSize="13" Foreground="White" />
+                  <TextBlock x:Name="RescanLabel" Text="Scan" FontSize="13" FontWeight="SemiBold" Foreground="White" />
                 </StackPanel>
               </Button>
             </StackPanel>
@@ -419,15 +420,15 @@
                             <ColumnDefinition Width="120" />
                             <ColumnDefinition Width="Auto" />
                           </Grid.ColumnDefinitions>
-                          <FontIcon Glyph="{x:Bind KindGlyph}" FontSize="16" VerticalAlignment="Center" Foreground="{ThemeResource DclutrAccent}" />
+                          <FontIcon Glyph="{x:Bind KindGlyph}" FontSize="17" VerticalAlignment="Center" Foreground="{ThemeResource DclutrAccent}" />
                           <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{x:Bind MetaSummary}" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" />
+                            <TextBlock Text="{x:Bind Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind MetaSummary}" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" />
                           </StackPanel>
-                          <ProgressBar Grid.Column="2" Minimum="0" Maximum="100" Value="{x:Bind SharePercent}" Height="6" VerticalAlignment="Center" />
-                          <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="78">
-                            <TextBlock Text="{x:Bind SizeDisplay}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                            <TextBlock Text="{x:Bind ShareDisplay}" FontSize="11" Foreground="{ThemeResource DclutrTextMuted}" HorizontalAlignment="Right" />
+                          <ProgressBar Grid.Column="2" Minimum="0" Maximum="100" Value="{x:Bind SharePercent}" Foreground="{ThemeResource DclutrAccent}" Height="6" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="82">
+                            <TextBlock Text="{x:Bind SizeDisplay}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                            <TextBlock Text="{x:Bind ShareDisplay}" FontSize="12" Foreground="{ThemeResource DclutrTextMuted}" HorizontalAlignment="Right" />
                           </StackPanel>
                         </Grid>
                       </DataTemplate>
@@ -533,8 +534,8 @@
                     <StackPanel Spacing="5">
                       <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock Text="{x:Bind FriendlyTitle}" FontSize="15" FontWeight="SemiBold" />
-                        <Border CornerRadius="10" Padding="8,2" Background="{ThemeResource DclutrSafeSoft}" VerticalAlignment="Center">
-                          <TextBlock Text="{x:Bind BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrSafe}" />
+                        <Border CornerRadius="10" Padding="8,2" Background="{x:Bind BadgeBackground}" VerticalAlignment="Center">
+                          <TextBlock Text="{x:Bind BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{x:Bind BadgeForeground}" />
                         </Border>
                       </StackPanel>
                       <TextBlock Text="{x:Bind ShortReason}" FontSize="13" Foreground="{ThemeResource DclutrTextSecondary}" TextWrapping="Wrap" />
@@ -623,10 +624,15 @@
                           <ColumnDefinition Width="*" />
                           <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <!-- Larger Multi-Colored Abbreviated Initials Tile -->
-                        <Border Width="44" Height="44" CornerRadius="12" Background="{x:Bind AvatarBrush}" VerticalAlignment="Center">
-                          <TextBlock Text="{x:Bind Initials}" FontSize="15" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <!-- Real App Icon (with colorful Initials fallback) -->
+                        <Grid Width="44" Height="44" VerticalAlignment="Center">
+                          <Border CornerRadius="12" Background="{x:Bind AvatarBrush}" Visibility="{x:Bind InitialsVisibility}">
+                            <TextBlock Text="{x:Bind Initials}" FontSize="15" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          </Border>
+                          <Border CornerRadius="12" Background="{ThemeResource DclutrSurfaceSecondary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}" Visibility="{x:Bind IconVisibility}">
+                            <Image Source="{x:Bind AppIcon}" Width="30" Height="30" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          </Border>
+                        </Grid>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
                           <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="{x:Bind Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -654,9 +660,14 @@
                 <TextBlock Text="LEFTOVER FOOTPRINT" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource DclutrTextMuted}" />
                 <Border CornerRadius="14" Padding="14" Background="{ThemeResource DclutrSurfacePrimary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
                   <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Border x:Name="AppDetailAvatarBorder" Width="48" Height="48" CornerRadius="12" Background="{ThemeResource DclutrAccent}" VerticalAlignment="Center">
-                      <TextBlock x:Name="AppDetailInitials" Text="AP" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Grid Width="48" Height="48" VerticalAlignment="Center">
+                      <Border x:Name="AppDetailAvatarBorder" CornerRadius="12" Background="{ThemeResource DclutrAccent}">
+                        <TextBlock x:Name="AppDetailInitials" Text="AP" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <Border x:Name="AppDetailIconBorder" Visibility="Collapsed" CornerRadius="12" Background="{ThemeResource DclutrSurfaceSecondary}" BorderThickness="1" BorderBrush="{ThemeResource DclutrBorderSubtle}">
+                        <Image x:Name="AppDetailIconImage" Width="34" Height="34" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                    </Grid>
                     <StackPanel VerticalAlignment="Center" Spacing="2" MaxWidth="250">
                       <TextBlock x:Name="AppDetailName" Text="Select an application" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                       <TextBlock x:Name="AppDetailPublisher" Text="—" FontSize="12" Foreground="{ThemeResource DclutrTextSecondary}" TextTrimming="CharacterEllipsis" />
@@ -940,7 +951,21 @@
                     </DataTemplate>
                   </ListView.ItemTemplate>
                 </ListView>
-                <Button Content="Restore Selected Item" Click="OnRestoreSelectedQuarantine" HorizontalAlignment="Left" Style="{StaticResource AccentButtonStyle}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="Restore Selected Item" Click="OnRestoreSelectedQuarantine" Style="{StaticResource AccentButtonStyle}" />
+                  <Button
+                    Content="Permanently Delete Selected..."
+                    Click="OnPurgeSelectedQuarantine"
+                    Foreground="{ThemeResource DclutrCaution}"
+                    BorderBrush="{ThemeResource DclutrCaution}"
+                    Background="{ThemeResource DclutrCautionSoft}" />
+                  <Button
+                    Content="Empty Quarantine Vault..."
+                    Click="OnEmptyQuarantineVault"
+                    Foreground="{ThemeResource DclutrCaution}"
+                    BorderBrush="{ThemeResource DclutrCaution}"
+                    Background="{ThemeResource DclutrCautionSoft}" />
+                </StackPanel>
               </StackPanel>
             </Border>
           </StackPanel>

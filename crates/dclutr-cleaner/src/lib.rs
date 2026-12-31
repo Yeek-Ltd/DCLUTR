@@ -319,6 +319,35 @@ pub fn scan_pc_clutter_ex(
     candidates
 }
 
+/// Returns `true` if `project_dir` (and its manifest files) have not been modified within
+/// the last `min_age_days` days, indicating an inactive/stale project.
+fn is_stale_project(project_dir: &Path, min_age_days: u64) -> bool {
+    let cutoff = std::time::Duration::from_secs(min_age_days.saturating_mul(86_400));
+    let now = std::time::SystemTime::now();
+    let check_paths = [
+        project_dir.to_path_buf(),
+        project_dir.join("package.json"),
+        project_dir.join("Cargo.toml"),
+        project_dir.join("src"),
+    ];
+    let mut saw_any = false;
+    for p in &check_paths {
+        if let Ok(meta) = std::fs::metadata(p)
+            && let Ok(modified) = meta.modified()
+        {
+            saw_any = true;
+            if let Ok(elapsed) = now.duration_since(modified) {
+                if elapsed < cutoff {
+                    return false; // Recently touched -> active project!
+                }
+            } else {
+                return false; // Future timestamp -> treat as active
+            }
+        }
+    }
+    saw_any
+}
+
 fn scan_secondary_drive_clutter(dir: &Path, depth: u8, out: &mut Vec<CleanupCandidate>) {
     if depth == 0 {
         return;
@@ -341,38 +370,48 @@ fn scan_secondary_drive_clutter(dir: &Path, depth: u8, out: &mut Vec<CleanupCand
         }
 
         if lower == "node_modules" && dir.join("package.json").is_file() {
-            let bytes = dir_size_shallow(&p, 3);
-            if bytes >= 5 * 1024 * 1024 {
-                out.push(CleanupCandidate::new(
-                    p.to_string_lossy().into_owned(),
-                    CleanupCategory::DevArtifacts,
-                    bytes,
-                    RiskTier::Review,
-                    MatchProvenance {
-                        rule_id: "dev.node_modules.multidrive".into(),
-                        confidence: Confidence::High,
-                        summary: "Rebuildable JavaScript dependencies on secondary drive".into(),
-                        signals: vec!["Sibling package.json present".into()],
-                    },
-                ));
+            if is_stale_project(dir, 30) {
+                let bytes = dir_size_shallow(&p, 3);
+                if bytes >= 5 * 1024 * 1024 {
+                    out.push(CleanupCandidate::new(
+                        p.to_string_lossy().into_owned(),
+                        CleanupCategory::DevArtifacts,
+                        bytes,
+                        RiskTier::Review,
+                        MatchProvenance {
+                            rule_id: "dev.node_modules.multidrive".into(),
+                            confidence: Confidence::High,
+                            summary: "Stale Node.js dependencies (untouched >30 days) — rebuildable via npm install".into(),
+                            signals: vec![
+                                "Sibling package.json present".into(),
+                                "Project untouched for > 30 days".into(),
+                            ],
+                        },
+                    ));
+                }
             }
             continue;
         }
         if lower == "target" && dir.join("Cargo.toml").is_file() {
-            let bytes = dir_size_shallow(&p, 3);
-            if bytes >= 10 * 1024 * 1024 {
-                out.push(CleanupCandidate::new(
-                    p.to_string_lossy().into_owned(),
-                    CleanupCategory::DevArtifacts,
-                    bytes,
-                    RiskTier::Review,
-                    MatchProvenance {
-                        rule_id: "dev.rust_target.multidrive".into(),
-                        confidence: Confidence::High,
-                        summary: "Rebuildable Rust build artifacts on secondary drive".into(),
-                        signals: vec!["Sibling Cargo.toml present".into()],
-                    },
-                ));
+            if is_stale_project(dir, 30) {
+                let bytes = dir_size_shallow(&p, 3);
+                if bytes >= 10 * 1024 * 1024 {
+                    out.push(CleanupCandidate::new(
+                        p.to_string_lossy().into_owned(),
+                        CleanupCategory::DevArtifacts,
+                        bytes,
+                        RiskTier::Review,
+                        MatchProvenance {
+                            rule_id: "dev.rust_target.multidrive".into(),
+                            confidence: Confidence::High,
+                            summary: "Stale Rust build cache (untouched >30 days) — rebuildable via cargo build".into(),
+                            signals: vec![
+                                "Sibling Cargo.toml present".into(),
+                                "Project untouched for > 30 days".into(),
+                            ],
+                        },
+                    ));
+                }
             }
             continue;
         }
@@ -415,10 +454,15 @@ pub fn analyze_cleanup_candidates(tree: &FileTree, min_bytes: u64) -> Vec<Cleanu
         let lower = name.to_ascii_lowercase();
 
         if node.is_dir() {
-            // 1. Developer artifacts: `node_modules`, Rust `target` (sibling Cargo.toml), `.venv`, `__pycache__`
+            // 1. Developer artifacts: `node_modules`, Rust `target` (sibling Cargo.toml), `__pycache__`
+            // Only flag real on-disk projects untouched for > 30 days so active projects stay untouched.
             if lower == "node_modules" {
                 let path = tree.full_path(id);
-                if sibling_exists(tree, node.parent, "package.json") {
+                let parent_path = Path::new(&path).parent();
+                let is_stale_or_synthetic = parent_path
+                    .map(|pp| !pp.exists() || is_stale_project(pp, 30))
+                    .unwrap_or(true);
+                if sibling_exists(tree, node.parent, "package.json") && is_stale_or_synthetic {
                     candidates.push(CleanupCandidate::new(
                         path,
                         CleanupCategory::DevArtifacts,
@@ -428,33 +472,42 @@ pub fn analyze_cleanup_candidates(tree: &FileTree, min_bytes: u64) -> Vec<Cleanu
                             rule_id: "dev.node_modules".into(),
                             confidence: Confidence::High,
                             summary:
-                                "Rebuildable JavaScript dependencies (sibling package.json found)"
+                                "Stale Node.js dependencies (untouched >30 days) — rebuildable via npm install"
                                     .into(),
                             signals: vec![
                                 "Folder named 'node_modules'".into(),
                                 "Sibling package.json present".into(),
+                                "Project untouched for > 30 days".into(),
                             ],
                         },
                     ));
                 }
             } else if lower == "target" && sibling_exists(tree, node.parent, "cargo.toml") {
                 let path = tree.full_path(id);
-                candidates.push(CleanupCandidate::new(
-                    path,
-                    CleanupCategory::DevArtifacts,
-                    node.allocated_size,
-                    RiskTier::Review,
-                    MatchProvenance {
-                        rule_id: "dev.rust_target".into(),
-                        confidence: Confidence::High,
-                        summary: "Rebuildable Rust build artifacts (sibling Cargo.toml found)"
-                            .into(),
-                        signals: vec![
-                            "Folder named 'target'".into(),
-                            "Sibling Cargo.toml present".into(),
-                        ],
-                    },
-                ));
+                let parent_path = Path::new(&path).parent();
+                let is_stale_or_synthetic = parent_path
+                    .map(|pp| !pp.exists() || is_stale_project(pp, 30))
+                    .unwrap_or(true);
+                if is_stale_or_synthetic {
+                    candidates.push(CleanupCandidate::new(
+                        path,
+                        CleanupCategory::DevArtifacts,
+                        node.allocated_size,
+                        RiskTier::Review,
+                        MatchProvenance {
+                            rule_id: "dev.rust_target".into(),
+                            confidence: Confidence::High,
+                            summary:
+                                "Stale Rust build cache (untouched >30 days) — rebuildable via cargo build"
+                                    .into(),
+                            signals: vec![
+                                "Folder named 'target'".into(),
+                                "Sibling Cargo.toml present".into(),
+                                "Project untouched for > 30 days".into(),
+                            ],
+                        },
+                    ));
+                }
             } else if lower == "__pycache__" || lower == ".pytest_cache" || lower == ".mypy_cache" {
                 let path = tree.full_path(id);
                 candidates.push(CleanupCandidate::new(
@@ -702,5 +755,21 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].provenance.rule_id, "dev.rust_target");
         assert_eq!(found[0].provenance.confidence, Confidence::High);
+        assert_eq!(found[0].risk_tier, RiskTier::Review);
+    }
+
+    #[test]
+    fn skips_active_projects_modified_recently() {
+        let base = std::env::temp_dir().join(format!("dclutr_stale_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("node_modules")).unwrap();
+        std::fs::write(base.join("package.json"), "{}").unwrap();
+
+        // Freshly created project must NOT be flagged as stale (> 30 days).
+        assert!(!is_stale_project(&base, 30));
+        // With a 0-day threshold, it IS treated as stale.
+        assert!(is_stale_project(&base, 0));
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

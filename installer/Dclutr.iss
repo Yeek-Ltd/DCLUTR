@@ -1,5 +1,5 @@
 ; DCLUTR — Windows x64 Installer Script (Inno Setup 6)
-; Builds Dclutr-Setup-x64.exe for GitHub Releases (https://github.com/yeekcay/DCLTR)
+; Builds Dclutr-Setup-x64.exe for GitHub Releases (https://github.com/yeekcay/DCLUTR)
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0"
@@ -11,7 +11,7 @@
 
 #define MyAppName "DCLUTR"
 #define MyAppPublisher "yeekcay"
-#define MyAppURL "https://github.com/yeekcay/DCLTR"
+#define MyAppURL "https://github.com/yeekcay/DCLUTR"
 #define MyAppExeName "Dclutr.exe"
 
 [Setup]

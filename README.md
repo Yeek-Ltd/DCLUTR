@@ -45,7 +45,7 @@ Powered by Rust Core + WinUI 3 (.NET 9) • 100% Local & Offline (0 KB Network) 
 
 ## Download & Install
 
-Grab the latest release from **[GitHub Releases](https://github.com/yeekcay/DCLTR/releases/latest)**:
+Grab the latest release from **[GitHub Releases](https://github.com/yeekcay/DCLUTR/releases/latest)**:
 - **`Dclutr-Setup-*-win-x64.exe`** — Standard Windows x64 installer (Start Menu + optional Desktop shortcut + uninstaller)
 - **`Dclutr-Portable-*-win-x64.zip`** — Zero-install portable archive
 - **`SHA256SUMS.txt`** — Cryptographic checksums for every release artifact

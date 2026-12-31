@@ -29,6 +29,7 @@ pub struct InstalledApp {
     pub version: Option<String>,
     pub install_location: Option<String>,
     pub uninstall_string: Option<String>,
+    pub display_icon: Option<String>,
     pub source: AppSource,
     pub mft_true_bytes: u64,
     pub protected: bool,
@@ -123,6 +124,7 @@ pub fn discover_unlisted_portable_apps(
             version: None,
             install_location: Some(dir_path),
             uninstall_string: Some(tree.full_path(id)),
+            display_icon: None,
             source: AppSource::UnlistedPortable,
             mft_true_bytes: parent_node.allocated_size,
             protected: false,
@@ -376,6 +378,7 @@ mod win_reg {
                         let version = query_string(child_key, "DisplayVersion");
                         let install_location = query_string(child_key, "InstallLocation");
                         let uninstall_string = query_string(child_key, "UninstallString");
+                        let display_icon = query_string(child_key, "DisplayIcon");
                         let est_kb =
                             u64::from(query_dword(child_key, "EstimatedSize").unwrap_or(0));
                         let protected = is_protected_app(&display_name, publisher.as_deref());
@@ -387,6 +390,7 @@ mod win_reg {
                             version,
                             install_location,
                             uninstall_string,
+                            display_icon,
                             source: AppSource::Win32,
                             mft_true_bytes: est_kb * 1024,
                             protected,

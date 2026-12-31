@@ -26,6 +26,7 @@ public sealed partial class MainWindow : Window
     private ulong _rootAllocatedBytes;
     private string _activeScanTarget = string.Empty;
     private bool _hasCompletedScan;
+    private readonly HashSet<uint> _deletedNodeIds = new();
     private ChildItemModel? _selectedChild;
     private AppItemModel? _selectedApp;
     private string _selectedAppDataLeftover = string.Empty;
@@ -44,11 +45,11 @@ public sealed partial class MainWindow : Window
     private string _closePreference = "ask"; // "ask" | "tray" | "exit"
     private SystemTrayIcon? _trayIcon;
     private string _activeThemeKey = "dark";
-    private const string CurrentAppVersion = "v0.1.3";
-    private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLTR/releases/latest";
-    private const string AllowedReleaseDownloadPrefix = "https://github.com/yeekcay/DCLTR/releases/download/";
+    private const string CurrentAppVersion = "v0.1.4";
+    private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLUTR/releases/latest";
+    private const string AllowedReleaseDownloadPrefix = "https://github.com/yeekcay/DCLUTR/releases/download/";
     private string _pendingUpdateVersion = string.Empty;
-    private string _pendingUpdateUrl = "https://github.com/yeekcay/DCLTR/releases/latest";
+    private string _pendingUpdateUrl = "https://github.com/yeekcay/DCLUTR/releases/latest";
     private string _pendingInstallerName = string.Empty;
     private string _pendingInstallerUrl = string.Empty;
     private string _pendingChecksumsUrl = string.Empty;
@@ -71,8 +72,8 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
 
         OsBadgeText.Text = Environment.OSVersion.Version.Build >= 22000
-            ? "v1.0 • Windows 11"
-            : "v1.0 • Windows 10";
+            ? $"{CurrentAppVersion} • Windows 11"
+            : $"{CurrentAppVersion} • Windows 10";
 
         RefreshDriveHealthCard();
 
@@ -408,6 +409,24 @@ public sealed partial class MainWindow : Window
         WorkspaceDuplicates.Visibility = key == "duplicates" ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceQuarantine.Visibility = key == "quarantine" ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceSettings.Visibility = key == "settings" ? Visibility.Visible : Visibility.Collapsed;
+
+        var selectedBg = (Brush)Application.Current.Resources["DclutrSurfaceSelected"];
+        var accent = (Brush)Application.Current.Resources["DclutrAccent"];
+        var transparent = new SolidColorBrush(Colors.Transparent);
+
+        void StyleNav(Button btn, bool active)
+        {
+            btn.Background = active ? selectedBg : transparent;
+            btn.BorderBrush = active ? accent : transparent;
+            btn.BorderThickness = new Thickness(active ? 1 : 0);
+        }
+
+        StyleNav(NavAnalyzerBtn, key == "analyzer");
+        StyleNav(NavDeclutterBtn, key == "declutter");
+        StyleNav(NavUninstallerBtn, key == "uninstaller");
+        StyleNav(NavDuplicatesBtn, key == "duplicates");
+        StyleNav(NavQuarantineBtn, key == "quarantine");
+        StyleNav(NavSettingsBtn, key == "settings");
     }
 
     private static void SetTabSpinner(ProgressRing ring, bool active)
@@ -431,10 +450,29 @@ public sealed partial class MainWindow : Window
     {
         _largeTextEnabled = !_largeTextEnabled;
         FontToggleBtn.Content = _largeTextEnabled ? "A-" : "A+";
+        ApplyFontScaleDelta(RootGrid, _largeTextEnabled ? 2.0 : -2.0);
         ShowToast(
             "Text Comfort",
             _largeTextEnabled ? "Comfortable larger text mode enabled." : "Standard text size restored.",
             InfoBarSeverity.Informational);
+    }
+
+    private static void ApplyFontScaleDelta(DependencyObject root, double delta)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is TextBlock tb)
+            {
+                tb.FontSize = Math.Max(10, tb.FontSize + delta);
+            }
+            else if (child is Control ctrl && child is not FontIcon)
+            {
+                ctrl.FontSize = Math.Max(10, ctrl.FontSize + delta);
+            }
+            ApplyFontScaleDelta(child, delta);
+        }
     }
 
     private void OnSelectLightTheme(object sender, RoutedEventArgs e) => ApplyThemeSelection("light");
@@ -749,6 +787,7 @@ public sealed partial class MainWindow : Window
         _hasCompletedScan = true;
         RescanLabel.Text = "Re-scan";
         _navHistory.Clear();
+        _deletedNodeIds.Clear();
         _currentNodeId = 0;
         _visualRootNodeId = 0;
         _selectedBreakdownNodeId = null;
@@ -772,7 +811,9 @@ public sealed partial class MainWindow : Window
         string path = _core.GetFullPath(_currentNodeId);
         CurrentPathText.Text = string.IsNullOrEmpty(path) ? _activeScanTarget : path;
         FolderListHeaderText.Text = "FOLDERS & ITEMS (Sorted Largest First)";
-        var children = _core.GetChildren(_currentNodeId, _currentFolderAllocatedBytes, 150);
+        var children = _core.GetChildren(_currentNodeId, _currentFolderAllocatedBytes, 150)
+            .Where(c => !_deletedNodeIds.Contains(c.NodeId))
+            .ToList();
         FolderListView.ItemsSource = children;
 
         if (updateVisuals)
@@ -1000,63 +1041,74 @@ public sealed partial class MainWindow : Window
     private async void OnRecycleSelected(object sender, RoutedEventArgs e)
     {
         if (_core is null || _selectedChild is null || _selectedChild.IsProtected) return;
-        string path = _core.GetFullPath(_selectedChild.NodeId);
+        var targetItem = _selectedChild;
+        string path = _core.GetFullPath(targetItem.NodeId);
         var dialog = new ContentDialog
         {
             Title = "Send to Recycle Bin?",
-            Content = $"Move \"{_selectedChild.Name}\" ({_selectedChild.SizeDisplay}) to Windows Recycle Bin?\n\n100% reversible.",
+            Content = $"Move \"{targetItem.Name}\" ({targetItem.SizeDisplay}) to Windows Recycle Bin?\n\nLocation: {path}\n\n100% reversible.",
             PrimaryButtonText = "Send to Recycle Bin",
             CloseButtonText = "Cancel",
             XamlRoot = RootGrid.XamlRoot
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        ScanProgressBar.Visibility = Visibility.Visible;
+        bool ok = await Task.Run(() => _core.RecyclePath(path));
+        ScanProgressBar.Visibility = Visibility.Collapsed;
+
+        if (ok)
         {
-            if (_core.RecyclePath(path))
-            {
-                ShowToast("Recycled", $"Moved {_selectedChild.Name} to Windows Recycle Bin.", InfoBarSeverity.Success);
-            }
-            else
-            {
-                ShowToast("Recycle Blocked", "Item could not be recycled (protected or locked).", InfoBarSeverity.Warning);
-            }
+            MarkSpaceAnalyzerNodeRemoved(targetItem);
+            ShowToast("Recycled", $"Moved {targetItem.Name} to Windows Recycle Bin.", InfoBarSeverity.Success);
+        }
+        else
+        {
+            ShowToast("Recycle Blocked", $"Could not recycle \"{targetItem.Name}\" (protected, missing, or locked in use).", InfoBarSeverity.Warning);
         }
     }
 
     private async void OnQuarantineSelected(object sender, RoutedEventArgs e)
     {
         if (_core is null || _selectedChild is null || _selectedChild.IsProtected) return;
-        string path = _core.GetFullPath(_selectedChild.NodeId);
+        var targetItem = _selectedChild;
+        string path = _core.GetFullPath(targetItem.NodeId);
         var dialog = new ContentDialog
         {
             Title = "Move to 14-Day Quarantine Vault?",
-            Content = $"Move \"{_selectedChild.Name}\" ({_selectedChild.SizeDisplay}) into DCLUTR's local Quarantine Vault?\n\nYou can restore it in one click from History & Restore.",
+            Content = $"Move \"{targetItem.Name}\" ({targetItem.SizeDisplay}) into DCLUTR's local Quarantine Vault?\n\nLocation: {path}\n\nYou can restore it in one click from the Quarantine tab.",
             PrimaryButtonText = "Quarantine",
             CloseButtonText = "Cancel",
             XamlRoot = RootGrid.XamlRoot
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        ScanProgressBar.Visibility = Visibility.Visible;
+        bool ok = await Task.Run(() => _core.QuarantinePath(path, "user.manual", "Staged from Space Analyzer", 14, 100UL * 1024 * 1024 * 1024));
+        ScanProgressBar.Visibility = Visibility.Collapsed;
+
+        if (ok)
         {
-            if (_core.QuarantinePath(path, "user.manual", "Staged from Space Analyzer", 14, 100UL * 1024 * 1024 * 1024))
-            {
-                LoadQuarantineVault();
-                ShowToast("Quarantined", $"Moved {_selectedChild.Name} to 14-Day Quarantine Vault.", InfoBarSeverity.Success);
-            }
-            else
-            {
-                ShowToast("Quarantine Failed", "Could not quarantine item (protected, symlink, or quota exceeded).", InfoBarSeverity.Warning);
-            }
+            MarkSpaceAnalyzerNodeRemoved(targetItem);
+            LoadQuarantineVault();
+            ShowToast("Quarantined", $"Moved {targetItem.Name} to 14-Day Quarantine Vault.", InfoBarSeverity.Success);
+        }
+        else
+        {
+            ShowToast("Quarantine Failed", $"Could not quarantine \"{targetItem.Name}\" (protected, symlink, locked, or cross-drive quota).", InfoBarSeverity.Warning);
         }
     }
 
     private async void OnPermanentDeleteSelected(object sender, RoutedEventArgs e)
     {
         if (_core is null || _selectedChild is null || _selectedChild.IsProtected) return;
-        string path = _core.GetFullPath(_selectedChild.NodeId);
+        var targetItem = _selectedChild;
+        string path = _core.GetFullPath(targetItem.NodeId);
         var dialog = new ContentDialog
         {
             Title = "⚠ Permanently delete this item?",
             Content =
-                $"Are you sure you want to permanently delete \"{_selectedChild.Name}\" ({_selectedChild.SizeDisplay})?\n\n" +
+                $"Are you sure you want to permanently delete \"{targetItem.Name}\" ({targetItem.SizeDisplay})?\n\n" +
                 $"Location: {path}\n\n" +
                 "This item will NOT go to the Windows Recycle Bin and CANNOT be undone. Disk space will be freed immediately.",
             PrimaryButtonText = "Permanently Delete",
@@ -1064,18 +1116,37 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        ScanProgressBar.Visibility = Visibility.Visible;
+        bool ok = await Task.Run(() => _core.PermanentDeletePath(path));
+        ScanProgressBar.Visibility = Visibility.Collapsed;
+
+        if (ok)
         {
-            if (_core.PermanentDeletePath(path))
-            {
-                RefreshDriveHealthCard();
-                ShowToast("Permanently Deleted", $"Freed {_selectedChild.SizeDisplay} by permanently deleting {_selectedChild.Name}.", InfoBarSeverity.Success);
-            }
-            else
-            {
-                ShowToast("Delete Blocked", "Could not permanently delete item (protected OS path, symlink, or file in use).", InfoBarSeverity.Warning);
-            }
+            MarkSpaceAnalyzerNodeRemoved(targetItem);
+            ShowToast("Permanently Deleted", $"Freed {targetItem.SizeDisplay} by permanently deleting {targetItem.Name}.", InfoBarSeverity.Success);
         }
+        else
+        {
+            ShowToast("Delete Blocked", $"Could not permanently delete \"{targetItem.Name}\" (protected OS path, symlink, or file in use).", InfoBarSeverity.Warning);
+        }
+    }
+
+    private void MarkSpaceAnalyzerNodeRemoved(ChildItemModel removed)
+    {
+        _deletedNodeIds.Add(removed.NodeId);
+        _selectedChild = null;
+        InspectorNameText.Text = "Select an item";
+        InspectorTypeText.Text = "Item removed";
+        InspectorSizeText.Text = "—";
+        InspectorPathText.Text = string.Empty;
+        InspectorExplorerBtn.IsEnabled = false;
+        InspectorRecycleBtn.IsEnabled = false;
+        InspectorQuarantineBtn.IsEnabled = false;
+        InspectorPermDeleteBtn.IsEnabled = false;
+        RenderCurrentFolder(updateVisuals: _currentNodeId == _visualRootNodeId);
+        RefreshDriveHealthCard();
     }
 
     private async void OnDeclutterScopeSystemDrive(object sender, RoutedEventArgs e)
@@ -1405,6 +1476,17 @@ public sealed partial class MainWindow : Window
 
         AppDetailAvatarBorder.Background = _selectedApp.AvatarBrush;
         AppDetailInitials.Text = _selectedApp.Initials;
+        if (_selectedApp.AppIcon is not null)
+        {
+            AppDetailIconImage.Source = _selectedApp.AppIcon;
+            AppDetailIconBorder.Visibility = Visibility.Visible;
+            AppDetailAvatarBorder.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            AppDetailIconBorder.Visibility = Visibility.Collapsed;
+            AppDetailAvatarBorder.Visibility = Visibility.Visible;
+        }
         AppDetailName.Text = _selectedApp.Name;
         AppDetailPublisher.Text = $"{_selectedApp.Publisher} • {_selectedApp.BadgeText}";
         AppDetailTotalSize.Text = _selectedApp.SizeDisplay;
@@ -1855,12 +1937,75 @@ public sealed partial class MainWindow : Window
         if (_core.RestoreQuarantine(item.Id))
         {
             LoadQuarantineVault();
+            RefreshDriveHealthCard();
             ShowToast("Restored", $"Restored {item.OriginalPath} to its original location.", InfoBarSeverity.Success);
         }
         else
         {
             ShowToast("Restore Failed", "Destination already exists or quarantine entry is missing.", InfoBarSeverity.Warning);
         }
+    }
+
+    private async void OnPurgeSelectedQuarantine(object sender, RoutedEventArgs e)
+    {
+        if (_core is null || QuarantineListView.SelectedItem is not QuarantineItemModel item)
+        {
+            ShowToast("Select an Item", "Select a quarantined item from the list first.", InfoBarSeverity.Informational);
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = "⚠ Permanently delete quarantined item?",
+            Content = $"Permanently delete \"{item.OriginalPath}\" ({item.SizeDisplay}) from the Quarantine Vault?\n\nThis CANNOT be undone and will free disk space immediately.",
+            PrimaryButtonText = "Permanently Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = RootGrid.XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        bool ok = await Task.Run(() => _core.PurgeQuarantine(item.Id));
+        if (ok)
+        {
+            LoadQuarantineVault();
+            RefreshDriveHealthCard();
+            ShowToast("Purged from Quarantine", $"Freed {item.SizeDisplay} by permanently deleting quarantined item.", InfoBarSeverity.Success);
+        }
+        else
+        {
+            ShowToast("Purge Failed", "Could not delete quarantined item (entry may already be removed or locked).", InfoBarSeverity.Warning);
+        }
+    }
+
+    private async void OnEmptyQuarantineVault(object sender, RoutedEventArgs e)
+    {
+        if (_core is null) return;
+        var current = QuarantineListView.ItemsSource as List<QuarantineItemModel>;
+        if (current is null || current.Count == 0)
+        {
+            ShowToast("Vault Already Empty", "There are no items in the Quarantine Vault.", InfoBarSeverity.Informational);
+            return;
+        }
+
+        ulong totalBytes = 0;
+        foreach (var item in current) totalBytes += item.Bytes;
+
+        var dialog = new ContentDialog
+        {
+            Title = $"⚠ Empty Quarantine Vault ({DclutrCoreService.FormatBytes(totalBytes)})?",
+            Content = $"Permanently delete all {current.Count} quarantined item(s) ({DclutrCoreService.FormatBytes(totalBytes)})?\n\nThis CANNOT be undone and will free disk space immediately.",
+            PrimaryButtonText = "Empty Vault Permanently",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = RootGrid.XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        uint purged = await Task.Run(() => _core.EmptyQuarantine());
+        LoadQuarantineVault();
+        RefreshDriveHealthCard();
+        ShowToast("Quarantine Vault Emptied", $"Permanently deleted {purged} item(s) and freed {DclutrCoreService.FormatBytes(totalBytes)}.", InfoBarSeverity.Success);
     }
 
     private void OnExportHtmlReport(object sender, RoutedEventArgs e) => ExportReport(isJson: false);

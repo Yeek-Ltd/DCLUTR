@@ -148,6 +148,12 @@ internal static partial class NativeMethods
     [LibraryImport(CoreLib, EntryPoint = "dclutr_restore_quarantine", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int RestoreQuarantine(string idUtf8);
 
+    [LibraryImport(CoreLib, EntryPoint = "dclutr_purge_quarantine", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int PurgeQuarantine(string idUtf8);
+
+    [LibraryImport(CoreLib, EntryPoint = "dclutr_empty_quarantine")]
+    internal static partial uint EmptyQuarantine();
+
     [LibraryImport(CoreLib, EntryPoint = "dclutr_export_report", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int ExportReport(
         nint session,
