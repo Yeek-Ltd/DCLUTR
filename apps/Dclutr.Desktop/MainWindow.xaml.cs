@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Window
     private string _closePreference = "ask"; // "ask" | "tray" | "exit"
     private SystemTrayIcon? _trayIcon;
     private string _activeThemeKey = "dark";
-    private const string CurrentAppVersion = "v0.1.1";
+    private const string CurrentAppVersion = "v0.1.2";
     private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLTR/releases/latest";
     private const string AllowedReleaseDownloadPrefix = "https://github.com/yeekcay/DCLTR/releases/download/";
     private string _pendingUpdateVersion = string.Empty;
