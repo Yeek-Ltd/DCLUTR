@@ -107,6 +107,7 @@ public sealed partial class MainWindow : Window
         {
             _trayIcon?.Dispose();
             _core?.Dispose();
+            Environment.Exit(0);
         };
         ApplyThemeSelection("dark");
         SelectWorkspace("analyzer");

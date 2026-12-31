@@ -37,6 +37,8 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 MinVersion=10.0.17763
+CloseApplications=force
+CloseApplicationsFilter=Dclutr.exe
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -54,3 +56,19 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runascurrentuser
+
+[UninstallRun]
+; Ensure any running or tray-hidden DCLUTR instance exits before files are removed
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#MyAppExeName}"; Flags: runhidden; RunOnceId: "KillDclutr"
+; Remove optional HKCU Windows Startup registration on uninstall
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v DCLUTR /f"; Flags: runhidden; RunOnceId: "CleanDclutrStartup"
+
+[Code]
+function InitializeSetup(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  { Cleanly stop any running or tray-hidden Dclutr.exe before installing or upgrading }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Dclutr.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := True;
+end;
