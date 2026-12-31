@@ -1208,24 +1208,38 @@ public sealed partial class MainWindow : Window
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
-        int succeeded = 0;
-        foreach (var item in selected)
+        DeclutterProgressBar.Visibility = Visibility.Visible;
+        SetTabSpinner(NavDeclutterSpinner, true);
+        DeclutterRecycleBtn.IsEnabled = false;
+        DeclutterQuarantineBtn.IsEnabled = false;
+        DeclutterPermDeleteBtn.IsEnabled = false;
+        DeclutterHeroText.Text = $"Cleaning {selected.Count} selected item(s)...";
+
+        int succeeded = await Task.Run(() =>
         {
-            bool ok = item.Path == recycleBinVirtualPath
-                ? _core.EmptyRecycleBin()
-                : mode switch
-                {
-                    "delete" => _core.PermanentDeletePath(item.Path),
-                    "quarantine" => _core.QuarantinePath(item.Path, "smart.declutter", item.Summary, 14, 100UL * 1024 * 1024 * 1024),
-                    _ => _core.RecyclePath(item.Path)
-                };
-            if (ok) succeeded++;
-        }
+            int okCount = 0;
+            foreach (var item in selected)
+            {
+                bool ok = item.Path == recycleBinVirtualPath
+                    ? _core.EmptyRecycleBin()
+                    : mode switch
+                    {
+                        "delete" => _core.PermanentDeletePath(item.Path),
+                        "quarantine" => _core.QuarantinePath(item.Path, "smart.declutter", item.Summary, 14, 100UL * 1024 * 1024 * 1024),
+                        _ => _core.RecyclePath(item.Path)
+                    };
+                if (ok) okCount++;
+            }
+            return okCount;
+        });
 
         await RunPcClutterScanAsync();
         LoadQuarantineVault();
         RefreshDriveHealthCard();
-        ShowToast("Smart Declutter Complete", $"Cleaned {succeeded}/{selected.Count} item(s) to {dest}.", InfoBarSeverity.Success);
+        ShowToast(
+            "Smart Declutter Complete",
+            $"Cleaned {succeeded}/{selected.Count} item(s) via {dest} (any files locked by running apps were safely skipped).",
+            InfoBarSeverity.Success);
     }
 
     private void LoadCleanupCandidates()

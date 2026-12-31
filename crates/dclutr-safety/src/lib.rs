@@ -165,10 +165,15 @@ pub fn permanently_delete_confirmed(path: &std::path::Path) -> Result<u64, Safet
             .map_err(|e| SafetyError::Io(format!("remove file {}: {e}", path.display())))?;
         len
     } else if meta.is_dir() {
-        let bytes = dir_size_safe(path);
-        std::fs::remove_dir_all(path)
-            .map_err(|e| SafetyError::Io(format!("remove dir {}: {e}", path.display())))?;
-        bytes
+        let keep_root = is_temp_container_dir(&raw);
+        let (freed, removed_any) = remove_dir_best_effort(path, keep_root);
+        if !keep_root && !removed_any && path.exists() {
+            return Err(SafetyError::Io(format!(
+                "all files in {} are locked or in use",
+                path.display()
+            )));
+        }
+        freed
     } else {
         0
     };
@@ -176,25 +181,49 @@ pub fn permanently_delete_confirmed(path: &std::path::Path) -> Result<u64, Safet
     Ok(freed_bytes)
 }
 
-fn dir_size_safe(path: &std::path::Path) -> u64 {
-    let Ok(rd) = std::fs::read_dir(path) else {
-        return 0;
+/// Returns `true` for standard Windows Temp container directories whose *contents* should
+/// be purged while keeping the empty directory itself intact for running apps.
+fn is_temp_container_dir(raw: &str) -> bool {
+    let lower = raw
+        .trim_end_matches(['\\', '/'])
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    lower.ends_with("\\windows\\temp") || lower.ends_with("\\appdata\\local\\temp")
+}
+
+/// Recursively deletes all unlocked files and subfolders under `dir` without following
+/// symlinks/junctions, skipping any individual files currently locked by running processes.
+/// Returns `(freed_bytes, removed_anything)`.
+fn remove_dir_best_effort(dir: &std::path::Path, keep_root: bool) -> (u64, bool) {
+    let mut freed = 0u64;
+    let mut removed_any = false;
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return (0, false);
     };
-    let mut sum = 0u64;
     for entry in rd.flatten() {
         let p = entry.path();
-        if let Ok(m) = std::fs::symlink_metadata(&p) {
-            if m.file_type().is_symlink() {
-                continue;
-            }
-            if m.is_file() {
-                sum = sum.saturating_add(m.len());
-            } else if m.is_dir() {
-                sum = sum.saturating_add(dir_size_safe(&p));
+        let Ok(m) = std::fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if m.file_type().is_symlink() {
+            continue;
+        }
+        if m.is_dir() {
+            let (sub_freed, sub_removed) = remove_dir_best_effort(&p, false);
+            freed = freed.saturating_add(sub_freed);
+            removed_any |= sub_removed;
+        } else {
+            let len = m.len();
+            if std::fs::remove_file(&p).is_ok() {
+                freed = freed.saturating_add(len);
+                removed_any = true;
             }
         }
     }
-    sum
+    if !keep_root && std::fs::remove_dir(dir).is_ok() {
+        removed_any = true;
+    }
+    (freed, removed_any)
 }
 
 /// Classifies a path's baseline risk floor (protected paths always return [`RiskTier::Protected`]).
