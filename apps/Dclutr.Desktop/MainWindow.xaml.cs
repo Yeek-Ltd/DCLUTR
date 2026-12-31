@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Dclutr.Desktop.Interop;
 using Microsoft.UI;
@@ -45,8 +46,13 @@ public sealed partial class MainWindow : Window
     private string _activeThemeKey = "dark";
     private const string CurrentAppVersion = "v0.1.1";
     private const string GitHubReleasesApiUrl = "https://api.github.com/repos/yeekcay/DCLTR/releases/latest";
+    private const string AllowedReleaseDownloadPrefix = "https://github.com/yeekcay/DCLTR/releases/download/";
     private string _pendingUpdateVersion = string.Empty;
     private string _pendingUpdateUrl = "https://github.com/yeekcay/DCLTR/releases/latest";
+    private string _pendingInstallerName = string.Empty;
+    private string _pendingInstallerUrl = string.Empty;
+    private string _pendingChecksumsUrl = string.Empty;
+    private bool _downloadingUpdate;
 
     private static readonly Color[] StrataColors =
     {
@@ -505,10 +511,39 @@ public sealed partial class MainWindow : Window
             string tag = doc.RootElement.TryGetProperty("tag_name", out var tagEl) ? (tagEl.GetString() ?? "") : "";
             string url = doc.RootElement.TryGetProperty("html_url", out var urlEl) ? (urlEl.GetString() ?? _pendingUpdateUrl) : _pendingUpdateUrl;
 
+            string installerName = string.Empty;
+            string installerUrl = string.Empty;
+            string checksumsUrl = string.Empty;
+            if (doc.RootElement.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var asset in assetsEl.EnumerateArray())
+                {
+                    string name = asset.TryGetProperty("name", out var nEl) ? (nEl.GetString() ?? "") : "";
+                    string dl = asset.TryGetProperty("browser_download_url", out var dEl) ? (dEl.GetString() ?? "") : "";
+                    if (!dl.StartsWith(AllowedReleaseDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (name.StartsWith("Dclutr-Setup-", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith("-win-x64.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        installerName = name;
+                        installerUrl = dl;
+                    }
+                    else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        checksumsUrl = dl;
+                    }
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(tag) && IsNewerVersion(tag, CurrentAppVersion))
             {
                 _pendingUpdateVersion = tag;
                 _pendingUpdateUrl = url;
+                _pendingInstallerName = installerName;
+                _pendingInstallerUrl = installerUrl;
+                _pendingChecksumsUrl = checksumsUrl;
                 UpdateAvailableLabel.Text = $"Update {tag}";
                 UpdateAvailableBtn.Visibility = Visibility.Visible;
 
@@ -549,18 +584,117 @@ public sealed partial class MainWindow : Window
     {
         if (RootGrid.XamlRoot is null) return;
         string targetVer = string.IsNullOrEmpty(_pendingUpdateVersion) ? "Latest" : _pendingUpdateVersion;
+        bool canDirectInstall = !string.IsNullOrEmpty(_pendingInstallerUrl)
+                             && !string.IsNullOrEmpty(_pendingChecksumsUrl)
+                             && !_downloadingUpdate;
+
         var dialog = new ContentDialog
         {
             Title = $"DCLUTR {targetVer} Available",
-            Content = $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\n\nDCLUTR never silently downloads or executes updates in the background. You can review the changelog and SHA-256 checksums on GitHub.",
-            PrimaryButtonText = "Open GitHub Releases",
+            Content = canDirectInstall
+                ? $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\nInstaller: {_pendingInstallerName}\n\nClicking 'Download & Run Installer' downloads the installer from yeekcay/DCLTR, verifies its SHA-256 checksum against SHA256SUMS.txt, and launches the upgrade wizard."
+                : $"A newer release ({targetVer}) is available on GitHub Releases.\n\nCurrent version: {CurrentAppVersion}\n\nDCLUTR never silently downloads or executes updates in the background. You can review the changelog and SHA-256 checksums on GitHub.",
+            PrimaryButtonText = canDirectInstall ? "Download & Run Installer" : "Open GitHub Releases",
+            SecondaryButtonText = canDirectInstall ? "Open GitHub Releases" : string.Empty,
             CloseButtonText = "Remind Me Later",
             XamlRoot = RootGrid.XamlRoot
         };
 
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        var result = await dialog.ShowAsync();
+        if (canDirectInstall && result == ContentDialogResult.Primary)
+        {
+            await DownloadVerifyAndRunInstallerAsync();
+        }
+        else if ((canDirectInstall && result == ContentDialogResult.Secondary)
+              || (!canDirectInstall && result == ContentDialogResult.Primary))
         {
             await Launcher.LaunchUriAsync(new Uri(_pendingUpdateUrl));
+        }
+    }
+
+    private async Task DownloadVerifyAndRunInstallerAsync()
+    {
+        if (_downloadingUpdate
+            || !_pendingInstallerUrl.StartsWith(AllowedReleaseDownloadPrefix, StringComparison.OrdinalIgnoreCase)
+            || !_pendingChecksumsUrl.StartsWith(AllowedReleaseDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _downloadingUpdate = true;
+        string tempDir = Path.Combine(Path.GetTempPath(), "DCLUTR-Update");
+        string destPath = Path.Combine(tempDir, Path.GetFileName(_pendingInstallerName));
+
+        try
+        {
+            ShowToast(
+                "Downloading Update...",
+                $"Downloading {_pendingInstallerName} and verifying SHA-256 checksum...",
+                InfoBarSeverity.Informational);
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"DCLUTR/{CurrentAppVersion.TrimStart('v')}");
+
+            // 1. Download SHA256SUMS.txt and find the exact expected hash for the installer.
+            string sumsText = await http.GetStringAsync(_pendingChecksumsUrl);
+            string expectedHash = string.Empty;
+            foreach (var rawLine in sumsText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = rawLine.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2 && string.Equals(parts[1].TrimStart('*'), _pendingInstallerName, StringComparison.OrdinalIgnoreCase))
+                {
+                    expectedHash = parts[0].Trim().ToLowerInvariant();
+                    break;
+                }
+            }
+
+            if (expectedHash.Length != 64)
+            {
+                ShowToast("Verification Aborted", "Could not find a valid SHA-256 entry in SHA256SUMS.txt. Opening GitHub Releases instead.", InfoBarSeverity.Warning);
+                await Launcher.LaunchUriAsync(new Uri(_pendingUpdateUrl));
+                return;
+            }
+
+            // 2. Stream installer to temp folder while computing SHA-256.
+            Directory.CreateDirectory(tempDir);
+            using var resp = await http.GetAsync(_pendingInstallerUrl, HttpCompletionOption.ResponseHeadersRead);
+            resp.EnsureSuccessStatusCode();
+
+            string actualHash;
+            await using (var netStream = await resp.Content.ReadAsStreamAsync())
+            await using (var fileStream = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 131072, useAsync: true))
+            using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                byte[] buffer = new byte[131072];
+                int read;
+                while ((read = await netStream.ReadAsync(buffer)) > 0)
+                {
+                    sha.AppendData(buffer, 0, read);
+                    await fileStream.WriteAsync(buffer.AsMemory(0, read));
+                }
+                actualHash = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+            }
+
+            // 3. Enforce exact SHA-256 match before launching.
+            if (!string.Equals(actualHash, expectedHash, StringComparison.Ordinal))
+            {
+                try { File.Delete(destPath); } catch { }
+                ShowToast("SHA-256 Verification Failed", "Downloaded installer checksum did not match SHA256SUMS.txt and was deleted.", InfoBarSeverity.Error);
+                return;
+            }
+
+            ShowToast("Checksum Verified", $"Launching {_pendingInstallerName} to complete the upgrade...", InfoBarSeverity.Success);
+            Process.Start(new ProcessStartInfo(destPath) { UseShellExecute = true });
+            QuitCompletely();
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+            ShowToast("Update Download Failed", $"Could not download update ({ex.Message}).", InfoBarSeverity.Error);
+        }
+        finally
+        {
+            _downloadingUpdate = false;
         }
     }
 
